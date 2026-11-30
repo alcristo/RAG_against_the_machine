@@ -90,12 +90,6 @@ def generate_rag_answer(
     model_inputs = tokenizer([text], return_tensors="pt")
 
     # generate
-    """generated_ids = model.generate(
-        **model_inputs,
-        max_new_tokens=100,
-        do_sample=False,
-        num_beams=1
-    )"""
     generated_ids = model.generate(
         **model_inputs,
         max_new_tokens=256,
