@@ -1,4 +1,4 @@
-from .rag_index import build_index, update_index
+from .rag_index import Indexer
 
 
-__all__ = ["build_index", "update_index"]
+__all__ = ["Indexer"]

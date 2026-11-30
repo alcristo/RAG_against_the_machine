@@ -6,7 +6,7 @@ from .chunking import (
     get_markdown_units,
     assemble_chunks
 )
-from .indexing import build_index, update_index
+from .indexing import Indexer
 from .retrieval import BM25, SemanticSearch
 from .answer import load_model, generate_rag_answer
 from .models import (
@@ -22,6 +22,8 @@ import numpy as np
 from tqdm import tqdm
 import fire
 from fire.core import FireExit
+import nltk
+from nltk.stem import WordNetLemmatizer
 from typing import Any, Dict, List, Tuple
 import time
 import json
@@ -55,6 +57,8 @@ def index(max_chunk_size: int = 2000) -> None:
     except OSError as e:
         print(e, file=sys.stderr)
         return
+
+    indexer = Indexer()
 
     if old_metadata and old_metadata["chunk_size"] != max_chunk_size:
         # if chunk size has changed, re-index everythng
@@ -178,7 +182,7 @@ def index(max_chunk_size: int = 2000) -> None:
                 ch.dump(chunk_dict)
             for c, v in chunk_dict.items():
                 old_chunks.update({str(c): v})
-            update_index(old_index, old_lengths, new_chunks)
+            indexer.update_index(old_index, old_lengths, new_chunks)
             extra_chunks.extend(new_chunks)
 
         # index new files
@@ -207,7 +211,7 @@ def index(max_chunk_size: int = 2000) -> None:
                 ch.dump(chunk_dict)
             for c, v in chunk_dict.items():
                 old_chunks.update({str(c): v})
-            update_index(old_index, old_lengths, new_chunks)
+            indexer.update_index(old_index, old_lengths, new_chunks)
             extra_chunks.extend(new_chunks)
 
         # re-generate semantic embeddings
@@ -293,7 +297,7 @@ def index(max_chunk_size: int = 2000) -> None:
 
     # index chunks
     t0 = time.time()
-    index, doc_l = build_index(chunks)
+    index, doc_l = indexer.build_index(chunks)
     dt = time.time() - t0
     if dt < 60:
         print(f"Indexed {len(chunks)} chunks in {dt:.3f}s")

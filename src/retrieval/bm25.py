@@ -1,6 +1,8 @@
 import re
 from math import log
 from typing import Any, List, Tuple, Dict
+import nltk
+from nltk.stem import WordNetLemmatizer
 
 
 class BM25:
@@ -9,13 +11,16 @@ class BM25:
         self,
         chunks: Dict[str, Dict[str, Any]],
         index: Dict[str, Dict[str, int]],
-        document_lengths: Dict[str, int]
+        document_lengths: Dict[str, int],
     ) -> None:
         self.chunks = chunks
         self.index = index
         self.lengths = document_lengths
         self.n = len(document_lengths)
         self.avgdl = sum(document_lengths.values()) / self.n
+
+        nltk.download("wordnet", quiet=True)
+        self.wnl = WordNetLemmatizer()
 
     def tokenize_string(self, text: str) -> List[Any]:
         text = text.lower()
@@ -26,7 +31,10 @@ class BM25:
 
             # extract underscore-separated components
             if "_" in token:
-                result.extend(token.split("_"))
+                words = token.split("_")
+                result.extend(self.wnl.lemmatize(word) for word in words)
+            else:
+                result.append(self.wnl.lemmatize(token))
         return result
 
     def tf(self, term: str, chunk_id: int,) -> int:
@@ -48,7 +56,7 @@ class BM25:
     ) -> float:
         if b < 0 or b > 1:
             b = .75
-        query_terms = self.tokenize_string(query)
+        query_terms = set(self.tokenize_string(query))
         score = 0.
         for term in query_terms:
             f = self.tf(term, chunk_id)
