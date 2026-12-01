@@ -14,7 +14,7 @@ The method described above is called *Retrieval Augmented Generation*, and it's 
 
 ### Chunking strategy
 
-An LLM can't just open a file, read it and try to guess whether the answer is in the file or not. It must get the most relevant lines regarding the answer from a set of many files that contain many more lines.
+A LLM can't just open a file, read it and try to guess whether the answer is in the file or not. It must get the most relevant lines regarding the answer from a set of many files that contain many more lines.
 
 In order to get these relevant lines, the files must be divided in chunks. Such chunks must not have more than a certain size. This project forbids the generation of chunks greater than 2000 characters.
 
@@ -36,9 +36,39 @@ When a search query is introduced, both lexical and semantic search methods are 
 
 Minimal `recall@5` must be above 50% for Python code and 80% for Markdown. This project achieves 79.8% for Python code and 84% for Markdown.
 
+| Recall@k | Python | Markdown |
+| - | - | - |
+| 1 | 52.5% | 60% |
+| 3 | 68.7% | 78% |
+| 5 | 81.8% | 87% |
+| 10 | 85.9% | 91% |
+
 ### Design decisions
 
+Chunk splitting methods:
+
+| Configuration | Recall@5 (Markdown) |
+| - | - |
+| Original implementation | 83% |
+| Improved hyphen regex | 86% |
+| Lemmatization | 87% |
+| CamelCase splitting | 85% |
+
+Chunk size benchmark:
+
+| Chunk size | Number of chunks | Recall@5 (Python) | Recall@5 (Markdown) |
+| - | - | - | - |
+| 500  | 57084 | 80.8% | 81% |
+| 700  | 45080 | 80.8% | 82% |
+| 1000 | 36626 | 78.8% | 82% |
+| 1200 | 33508 | 79.8% | 84% |
+| 1500 | 30716 | 80.8% | 84% |
+| 1700 | 29448 | 77.8% | 85% |
+| 2000 | 28136 | 81.8% | 87% |
+
 ### Challenges faced
+
+Testing answers for the whole dataset took much time in the usual computers, so I decided to pick 5 random questions and answer them.
 
 ## Instructions
 
