@@ -22,13 +22,14 @@ import numpy as np
 from tqdm import tqdm
 import fire
 from fire.core import FireExit
-import nltk
-from nltk.stem import WordNetLemmatizer
+# import nltk
+# from nltk.stem import WordNetLemmatizer
 from typing import Any, Dict, List, Tuple
 import time
 import json
 import sys
 import os
+from subprocess import run
 
 
 def index(max_chunk_size: int = 2000) -> None:
@@ -557,8 +558,139 @@ def answer_dataset(
         return
 
 
+"""def _check_sources(
+    sources: List[MinimalSource],
+    original: List[MinimalSource],
+    k: int
+) -> Any:
+    filenames = [s.file_path for s in original]
+    n_user = 0
+    for source in sources[:k]:
+        if not source.file_path in filenames:
+            continue
+        source_files = filter(lambda s: s == source.file_path, sources)
+        caught_sources = {}
+        for sf in filter(lambda s: s == source.file_path, sources):
+            if any(
+                sf.first_character_index >= source.first_character_index,
+                sf.last_character_index <= source.last_character_index
+            )"""
+
+
+def merge_intervals(sources: List[MinimalSource]
+                    ) -> Dict[str, List[List[int]]]:
+
+    files: Dict[str, List[Tuple[int, int]]] = {}
+
+    for source in sources:
+        files.setdefault(source.file_path, []).append(
+            (source.first_character_index, source.last_character_index)
+        )
+
+    merged: Dict[str, List[List[int]]] = {}
+
+    for file_path, intervals in files.items():
+        intervals.sort()
+
+        result: List[List[int]] = []
+
+        for s, e in intervals:
+            if not result or s > result[-1][1]:
+                result.append([s, e])
+            else:
+                result[-1][1] = max(result[-1][1], e)
+
+        merged[file_path] = result
+
+    return merged
+
+
+def coverage(
+    actual_sources: List[MinimalSource], retrieved_sources: List[MinimalSource]
+) -> float:
+    actual = merge_intervals(actual_sources)
+    retrieved = merge_intervals(retrieved_sources)
+
+    total_actual = 0
+    total_covered = 0
+
+    for file_path, actual_intervals in actual.items():
+        retrieved_intervals = retrieved.get(file_path, [])
+
+        for actual_start, actual_end in actual_intervals:
+            actual_length = actual_end - actual_start
+            total_actual += actual_length
+
+            for retrieved_start, retrieved_end in retrieved_intervals:
+                overlap = max(
+                    0,
+                    min(actual_end, retrieved_end)
+                    - max(actual_start, retrieved_start)
+                )
+
+                total_covered += overlap
+
+    if total_actual == 0:
+        return 0.0
+
+    return total_covered / total_actual
+
+
+def question_success_at_k(
+    actual_sources: List[MinimalSource],
+    retrieved_sources: List[MinimalSource],
+    k: int,
+    threshold: float = .001
+) -> bool:
+    retrieved = retrieved_sources[:k]
+
+    return coverage(actual_sources, retrieved) >= threshold
+
+
 def evaluate(dataset_path: str, student_search_results_path: str):
-    pass
+    """
+    recall@k = relevant items retrieved in top k / total relevant items
+    or
+    recall@k = questions whose chunks contain the full info / total questions
+    """
+    try:
+        with open(dataset_path) as f:
+            real = RagDataset.model_validate_json(f.read())
+        with open(student_search_results_path) as f:
+            user = StudentSearchResultsAndAnswer.model_validate_json(f.read())
+    except OSError as e:
+        print(e, file=sys.stderr)
+        return
+
+    try:
+        rag_questions = real.rag_questions
+        user_sources = user.search_results
+        assert len(rag_questions) == len(user_sources)
+    except AssertionError:
+        print(
+            "Number of questions in each dataset doesn't match",
+            file=sys.stderr
+        )
+        return
+
+    if not rag_questions:
+        print("Dataset contains no questions", file=sys.stderr)
+        return
+
+    ks = (1, 3, 5, 10)
+    n_questions = len(rag_questions)
+
+    for k in ks:
+        n_success = sum(
+            question_success_at_k(
+                rag_questions[i].sources,
+                user_sources[i].retrieved_sources,
+                k
+            )
+            for i in range(n_questions)
+        )
+        score = n_success / n_questions
+        print(f"Recall@{k}: {score * 100:.1f}%")
 
 
 def main() -> None:
@@ -568,7 +700,8 @@ def main() -> None:
         "search_dataset": search_dataset,
         "answer": answer,
         "answer_dataset": answer_dataset,
-        "evaluate": evaluate
+        "evaluate": evaluate,
+        # "test": test
     })
 
 
