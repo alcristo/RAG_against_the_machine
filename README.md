@@ -30,7 +30,7 @@ After chunking, the lexical index is built and the semantic embeddings are gener
 
 ### Retrieval method
 
-When a search query is introduced, both lexical and semantic search methods are used to fuse them and get the $k$ chunks with the highest retrieval rank fusion (RRF) score.
+When a search query is introduced, both lexical and semantic search methods are used to fuse them and get the $k$ chunks with the highest reciprocal rank fusion (RRF) score.
 
 ### Performance analysis
 
