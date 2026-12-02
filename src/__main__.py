@@ -12,6 +12,7 @@ from .answer import load_model, generate_rag_answer
 from .models import (
     MinimalSource,
     UnansweredQuestion,
+    AnsweredQuestion,
     RagDataset,
     MinimalSearchResults,
     MinimalAnswer,
@@ -20,16 +21,13 @@ from .models import (
 )
 import numpy as np
 from tqdm import tqdm
-import fire
-from fire.core import FireExit
-# import nltk
-# from nltk.stem import WordNetLemmatizer
+import fire  # noqa
+from fire.core import FireExit  # noqa
 from typing import Any, Dict, List, Tuple
 import time
 import json
 import sys
 import os
-from subprocess import run
 
 
 def index(max_chunk_size: int = 2000) -> None:
@@ -371,9 +369,11 @@ def _rrf(
     )
 
 
-def search(query: str, k: int = 5) -> MinimalSearchResults:
+def search(query: str, k: int = 5) -> MinimalSearchResults | None:
     if k <= 0 or k > 50:
         raise SystemExit(f"invalid k value: {k}; 0 < k ≤ 50")
+    if not query:
+        raise SystemExit(f"empty question")
     question = UnansweredQuestion(question=query)
     results = MinimalSearchResults(
         question_id=question.question_id,
@@ -482,10 +482,6 @@ def search_dataset(
 
 
 def answer(query: str, k: int = 5) -> MinimalAnswer:
-    if not 0 < k <= 50:
-        print(f"invalid k value: {k}; 0 < k ≤ 50", file=sys.stderr)
-        raise SystemExit
-    print("Searching sources...")
     t0 = time.time()
     sources = search(query, k)
     dt = time.time() - t0
@@ -498,7 +494,8 @@ def answer(query: str, k: int = 5) -> MinimalAnswer:
     print("Loaded model.")
     print("Generating answer...")
     t0 = time.time()
-    answer = generate_rag_answer(sources, k, model, tokenizer)
+    if sources:
+        answer = generate_rag_answer(sources, k, model, tokenizer)
     dt = time.time() - t0
     if dt < 60:
         print(f"Generation finished in {dt:.3f}s")
@@ -522,7 +519,7 @@ def answer_dataset(
     try:
         with open(student_search_results_path) as f:
             results = StudentSearchResults.model_validate_json(f.read())
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, IndexError, json.JSONDecodeError) as e:
         print(e, file=sys.stderr)
         return
     k = results.k
@@ -598,35 +595,53 @@ def evaluate(dataset_path: str, student_search_results_path: str):
             real = RagDataset.model_validate_json(f.read())
         with open(student_search_results_path) as f:
             user = StudentSearchResults.model_validate_json(f.read())
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, IndexError, json.JSONDecodeError) as e:
         print(e, file=sys.stderr)
         return
 
-    try:
-        rag_questions = real.rag_questions
-        user_sources = user.search_results
-        assert len(rag_questions) == len(user_sources)
-    except AssertionError:
-        print(
-            "Number of questions in each dataset doesn't match",
-            file=sys.stderr
-        )
-        return
+    ground_truth = real.rag_questions
+    user_sources = user.search_results
 
-    if not rag_questions:
+    if not ground_truth:
         print("Dataset contains no questions", file=sys.stderr)
         return
 
+    # check sources are valid
+    for question in user_sources:
+        try:
+            for source in question.retrieved_sources:
+                start = source.first_character_index
+                end = source.last_character_index
+                assert end - start <= 2000
+        except AssertionError:
+            print(
+                f"Source {source.file_path}[{start}:{end}] "
+                f"has a length of {end - start} "
+                "which is more than the limit of 2000 characters"
+            )
+            print("Student data is valid: False")
+            print("Student search results are not valid")
+            print(False)
+            return
+
     ks = (1, 3, 5, 10)
-    n_questions = len(rag_questions)
+    n_questions = len(ground_truth)
+    recall: Dict[str, float] = {}
 
     for k in ks:
         scores = []
         for i in range(n_questions):
+            if not isinstance(ground_truth[i], AnsweredQuestion):
+                continue
             scores.append(recall_at_k(
-                user_sources[i].retrieved_sources, rag_questions[i].sources, k
+                user_sources[i].retrieved_sources,
+                ground_truth[i].sources,  # noqa
+                k
             ))
-        print(f"Recall@{k}: {sum(scores) / len(scores) * 100:.1f}%")
+        print(f"Recall@{k}: {sum(scores) / n_questions * 100:.1f}%")
+        recall[f"recall@{k}"] = sum(scores) / n_questions
+
+    print(recall)
 
 
 def main() -> None:
@@ -636,8 +651,7 @@ def main() -> None:
         "search_dataset": search_dataset,
         "answer": answer,
         "answer_dataset": answer_dataset,
-        "evaluate": evaluate,
-        # "test": test
+        "evaluate": evaluate
     })
 
 
@@ -650,3 +664,5 @@ if __name__ == "__main__":
         print(e, file=sys.stderr)
     except FireExit:
         pass
+    except BaseException as e:
+        print(f"Caught {e.__class__}: {e.__str__()}")
