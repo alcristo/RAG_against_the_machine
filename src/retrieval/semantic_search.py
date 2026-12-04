@@ -24,7 +24,7 @@ class SemanticSearch:
         )
         self.embeddings: Any = None
 
-    def generate_embeddings(self):
+    def generate_embeddings(self) -> None:
         self.embeddings = self.model.encode(self.contents)
         print(f"Embeddings generated; size: {self.embeddings.shape}")
 
@@ -37,6 +37,11 @@ class SemanticSearch:
             self.chunk_ids = [int(k) for k in chunk_dict.keys()]
         self.embeddings = np.load(path)
 
+    def encode_queries(self, queries: List[str]) -> List[Any]:
+        queries = [q.lower().replace("_", " ") for q in queries]
+
+        return self.model.encode(queries)
+
     def search(self, query: str) -> List[Dict[str, Any]]:
         if self.embeddings is None:
             raise ValueError("Embeddings have not been generated.")
@@ -48,6 +53,23 @@ class SemanticSearch:
 
         # sort scores and reverse the list
         indices = np.argsort(scores)[::-1]
+
+        return [
+            {
+                "chunk": self.chunk_ids[i],
+                "score": float(scores[i])
+            }
+            for i in indices
+        ]
+
+    def search_embeddings(self, query_embedding: Any) -> List[Dict[str, Any]]:
+
+        if self.embeddings is None:
+            raise ValueError("Embeddings have not been generated.")
+
+        scores = np.dot(self.embeddings, query_embedding)
+
+        indices = np.argsort(scores, kind="stable")[::-1]
 
         return [
             {

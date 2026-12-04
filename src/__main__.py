@@ -450,13 +450,18 @@ def search_dataset(
     sem_searcher.load()
     results = StudentSearchResults(search_results=[], k=k)
     rag_dataset = RagDataset(rag_questions=rag_questions)
-    for question in tqdm(
-        rag_dataset.rag_questions,
+    questions = rag_dataset.rag_questions
+    query_embeddings = sem_searcher.encode_queries(
+        [q.question for q in questions]
+    )
+    for question, query_embedding in tqdm(
+        zip(questions, query_embeddings),
+        total=len(questions),
         desc="Searching sources",
         unit="q"
     ):
         lex_scores = lex_searcher.sorted_scores(question.question)
-        sem_scores = sem_searcher.search(question.question)
+        sem_scores = sem_searcher.search_embeddings(query_embedding)
         lex_ranks = [x for x in lex_scores.keys()]
         sem_ranks = [int(y["chunk"]) for y in sem_scores]
         hybrid_ranks = _rrf(lex_ranks, sem_ranks)[:k]
@@ -664,5 +669,5 @@ if __name__ == "__main__":
         print(e, file=sys.stderr)
     except FireExit:
         pass
-    except BaseException as e:
-        print(f"Caught {e.__class__}: {e.__str__()}")
+    """except BaseException as e:
+        print(f"Caught {e.__class__}: {e.__str__()}")"""

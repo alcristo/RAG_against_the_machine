@@ -1,6 +1,6 @@
 import re
 from math import log
-from typing import Any, List, Tuple, Dict
+from typing import Any, List, Tuple, Set, Dict
 import nltk
 from nltk.stem import WordNetLemmatizer
 
@@ -22,9 +22,11 @@ class BM25:
         nltk.download("wordnet", quiet=True)
         self.wnl = WordNetLemmatizer()
 
+        self.idf_cache: Dict[str, float] = {}
+
     def tokenize_string(self, text: str) -> List[Any]:
-        text = text.lower()
-        tokens = re.findall(r"[a-zA-Z0-9_]+", text)
+        
+        tokens = re.findall(r"[a-zA-Z0-9_]+", text.lower())
         result: List[Any] = []
         for token in tokens:
             result.append(token)
@@ -44,19 +46,22 @@ class BM25:
         return len(self.index.get(term, {}))
 
     def idf(self, term: str) -> float:
-        df = self.df(term)
-        return log(1 + (self.n - df + .5) / (df + .5))
+        if term not in self.idf_cache:
+            df = self.df(term)
+
+            self.idf_cache[term] = log(1 + (self.n - df + .5) / (df + .5))
+
+        return self.idf_cache[term]
 
     def chunk_score(
         self,
-        query: str,
+        query_terms: Set[Any],
         chunk_id: int,
         k1: float = 1.5,
         b: float = .75
     ) -> float:
         if b < 0 or b > 1:
             b = .75
-        query_terms = set(self.tokenize_string(query))
         score = 0.
         for term in query_terms:
             f = self.tf(term, chunk_id)
@@ -75,10 +80,30 @@ class BM25:
 
         if b < 0 or b > 1:
             b = .75
-        scores: List[Tuple[float, int]] = []
-        for chunk_id in self.lengths:
-            scores.append((self.chunk_score(
-                query, int(chunk_id), k1, b
-            ), int(chunk_id)))
-        scores.sort(reverse=True)
-        return {chunk_id: score for score, chunk_id in scores}
+        query_terms = set(self.tokenize_string(query))
+
+        # initialize every chunk
+        scores = {
+            int(chunk_id): 0. for chunk_id in self.lengths
+        }
+
+        for term in query_terms:
+
+            postings = self.index.get(term)
+
+            if not postings:
+                continue
+
+            idf = self.idf(term)
+
+            for chunk_id, tf in postings.items():
+
+                dl = self.lengths[chunk_id]
+
+                denominator = tf + k1 * (1 - b + b * dl / self.avgdl)
+                score = idf * tf * (k1 + 1) / denominator
+                scores[int(chunk_id)] += score
+
+        return dict(sorted(
+            scores.items(), key=lambda x: (x[1], x[0]), reverse=True
+        ))
