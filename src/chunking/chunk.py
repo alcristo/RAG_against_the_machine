@@ -12,7 +12,10 @@ class Chunk:
         chunk_id: The chunk ID.
         doc_id: The document ID.
         content: The stored content.
-        metadata: Metadata dictionary (default is empty).
+        start_index: The character index in the file where the chunk starts.
+        end_index: The character index in the file where the chunk stops.
+        context: A string to enhance retrieval.
+        max_chars: The maximum number of characters `content` can have.
     """
 
     def __init__(

@@ -8,6 +8,7 @@ from .chunking import (
 )
 from .indexing import Indexer
 from .retrieval import BM25, SemanticSearch
+from .cache import QueryCache
 from .answer import load_model, generate_rag_answer
 from .models import (
     MinimalSource,
@@ -90,6 +91,10 @@ def index(max_chunk_size: int = 2000) -> None:
             # if no additions, deletions or changes, no need to re-index
             print("no changes were detected")
             return
+
+        # if any change in the database was detected, delete the whole cache
+        cache = QueryCache()
+        cache.clear()
 
         print(
             "file dataset has changed: "
@@ -380,6 +385,24 @@ def search(query: str, k: int = 5) -> MinimalSearchResults | None:
         question=question.question,
         retrieved_sources=[]
     )
+    cache = QueryCache()
+    cached_chunk_ids = cache.get(question.question, k)
+    if cached_chunk_ids is not None:
+        hybrid_ranks = cached_chunk_ids
+        try:
+            current_file = "data/processed/chunks.json"
+            with open(current_file) as f:
+                chunks = json.load(f)
+        except OSError as e:
+            raise SystemExit(e)
+        for i in hybrid_ranks:
+            source = MinimalSource(
+                file_path=chunks[str(i)]['file'],
+                first_character_index=chunks[str(i)]['start_index'],
+                last_character_index=chunks[str(i)]['end_index']
+            )
+            results.retrieved_sources.append(source)
+        return results
     try:
         current_file = "data/processed/chunks.json"
         with open(current_file) as f:
@@ -399,8 +422,12 @@ def search(query: str, k: int = 5) -> MinimalSearchResults | None:
     sem_scores = sem_scorer.search(question.question)
     lex_ranks: List[int] = [x for x in lex_scores.keys()]
     sem_ranks: List[int] = [int(y["chunk"]) for y in sem_scores]
-    hybrid_ranks = _rrf(lex_ranks, sem_ranks)[:k]
-    for _, i in hybrid_ranks:
+    hybrid_ranks = [
+        chunk_id for _, chunk_id in _rrf(lex_ranks, sem_ranks)[:k]
+    ]
+    cache.set(question.question, k, hybrid_ranks)
+    cache.save()
+    for i in hybrid_ranks:
         source = MinimalSource(
             file_path=chunks[str(i)]['file'],
             first_character_index=chunks[str(i)]['start_index'],
@@ -454,19 +481,41 @@ def search_dataset(
     query_embeddings = sem_searcher.encode_queries(
         [q.question for q in questions]
     )
+    cache = QueryCache()
     for question, query_embedding in tqdm(
         zip(questions, query_embeddings),
         total=len(questions),
         desc="Searching sources",
         unit="q"
     ):
+        # check cache
+        cached_chunk_ids = cache.get(question.question, k)
+        if cached_chunk_ids is not None:
+            hybrid_ranks = cached_chunk_ids
+            sources: List[MinimalSource] = []
+            for i in hybrid_ranks:
+                sources.append(MinimalSource(
+                    file_path=chunks[str(i)]['file'],
+                    first_character_index=chunks[str(i)]['start_index'],
+                    last_character_index=chunks[str(i)]['end_index']
+                ))
+            results.search_results.append(MinimalSearchResults(
+                question_id=question.question_id,
+                question=question.question,
+                retrieved_sources=sources
+            ))
+            continue
+
         lex_scores = lex_searcher.sorted_scores(question.question)
         sem_scores = sem_searcher.search_embeddings(query_embedding)
         lex_ranks = [x for x in lex_scores.keys()]
         sem_ranks = [int(y["chunk"]) for y in sem_scores]
-        hybrid_ranks = _rrf(lex_ranks, sem_ranks)[:k]
-        sources: List[MinimalSource] = []
-        for _, i in hybrid_ranks:
+        hybrid_ranks = [
+            chunk_id for _, chunk_id in _rrf(lex_ranks, sem_ranks)[:k]
+        ]
+        cache.set(question.question, k, hybrid_ranks)
+        sources = []
+        for i in hybrid_ranks:
             sources.append(MinimalSource(
                 file_path=chunks[str(i)]['file'],
                 first_character_index=chunks[str(i)]['start_index'],
@@ -477,6 +526,7 @@ def search_dataset(
             question=question.question,
             retrieved_sources=sources
         ))
+    cache.save()
     try:
         os.makedirs("/".join(save_directory.split('/')[:-1]), exist_ok=True)
         with open(save_directory, 'w') as f:

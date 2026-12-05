@@ -1,6 +1,6 @@
 import re
 from math import log
-from typing import Any, List, Tuple, Set, Dict
+from typing import Any, List, Set, Dict
 import nltk
 from nltk.stem import WordNetLemmatizer
 
@@ -25,7 +25,7 @@ class BM25:
         self.idf_cache: Dict[str, float] = {}
 
     def tokenize_string(self, text: str) -> List[Any]:
-        
+
         tokens = re.findall(r"[a-zA-Z0-9_]+", text.lower())
         result: List[Any] = []
         for token in tokens:

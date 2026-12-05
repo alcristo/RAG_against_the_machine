@@ -1,0 +1,119 @@
+import json
+import hashlib
+import os
+
+from typing import List, Dict, Optional
+
+
+class QueryCache:
+
+    def __init__(
+        self,
+        path: str = "data/processed/query_cache.json"
+    ) -> None:
+
+        self.path = path
+        self.fingerprint = generate_index_fingerprint()
+
+        self.cache: Dict[str, List[int]] = {}
+
+        self.load()
+
+    def load(self) -> None:
+
+        if not os.path.exists(self.path):
+            return
+
+        try:
+            with open(self.path) as f:
+                data = json.load(f)
+
+            if data.get("fingerprint") != self.fingerprint:
+                self.save()
+                return
+
+            self.cache = data.get("queries", {})
+
+        except (OSError, json.JSONDecodeError):
+            self.cache = {}
+
+    def save(self) -> None:
+
+        os.makedirs(
+            os.path.dirname(self.path),
+            exist_ok=True
+        )
+
+        data = {
+            "fingerprint": self.fingerprint,
+            "queries": self.cache
+        }
+
+        temporary_path = self.path + ".tmp"
+
+        with open(temporary_path, "w") as f:
+            json.dump(data, f, indent=2)
+
+        os.replace(temporary_path, self.path)
+
+    def generate_key(self, query: str, k: int) -> str:
+
+        payload = {
+            "query": " ".join(query.lower().split()),
+            "k": k,
+        }
+
+        serialized = json.dumps(payload, sort_keys=True)
+
+        return hashlib.sha256(
+            serialized.encode("utf-8")
+        ).hexdigest()
+
+    def get(self, query: str, k: int) -> Optional[List[int]]:
+
+        key = self.generate_key(query, k)
+
+        return self.cache.get(key)
+
+    def set(self, query: str, k: int, chunk_ids: List[int]) -> None:
+
+        key = self.generate_key(query, k)
+
+        self.cache[key] = chunk_ids
+
+    def clear(self) -> None:
+
+        self.cache = {}
+        self.save()
+
+
+def file_hash(path: str) -> str:
+
+    sha256 = hashlib.sha256()
+
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(65536), b""):
+            sha256.update(block)
+
+    return sha256.hexdigest()
+
+
+def generate_index_fingerprint() -> str:
+
+    files = [
+        "data/processed/chunks.json",
+        "data/processed/index.json",
+        "data/processed/document_length.json",
+        "data/processed/embeddings.npy"
+    ]
+
+    hashes: Dict[str, str] = {
+        path: file_hash(path)
+        for path in files
+    }
+
+    serialized = json.dumps(hashes, sort_keys=True)
+
+    return hashlib.sha256(
+        serialized.encode()
+    ).hexdigest()
