@@ -14,7 +14,7 @@ class CLI:
     def index(self, max_chunk_size: int = 2000) -> None:
         index(max_chunk_size)
 
-    def search(self, query: str, k: int) -> MinimalSearchResults | None:
+    def search(self, query: str, k: int) -> MinimalSearchResults:
         return search(query, k)
 
     def search_dataset(

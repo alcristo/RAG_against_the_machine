@@ -49,7 +49,7 @@ def index(max_chunk_size: int = 2000) -> None:
         return
 
     # read the files
-    files = get_py_md_files("data/raw/vllm-0.10.1")
+    files = get_py_md_files("data/raw")
     try:
         file_metadata = get_file_metadata(files)
     except OSError as e:
@@ -372,7 +372,7 @@ def _rrf(
     )
 
 
-def search(query: str, k: int = 5) -> MinimalSearchResults | None:
+def search(query: str, k: int = 5) -> MinimalSearchResults:
     if k <= 0 or k > 50:
         raise SystemExit(f"invalid k value: {k}; 0 < k ≤ 50")
     if not query:
