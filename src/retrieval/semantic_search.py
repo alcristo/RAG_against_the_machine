@@ -22,7 +22,7 @@ class SemanticSearch:
                 + c.content
                 for c in chunks
             ]
-        from static_embed_runner import StaticEmbedRunner
+        from static_embed_runner import StaticEmbedRunner  # type: ignore
         self.model = StaticEmbedRunner.load(
             "sentence-transformers/static-retrieval-mrl-en-v1"
         )

@@ -35,3 +35,11 @@ explicit = true
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["nltk.*", "fire.*", "static-embed-runner.*", "torch.*", "transformers.*", "fastapi.*"]
+ignore_missing_imports = true
+disable_error_code = ["import-untyped"]

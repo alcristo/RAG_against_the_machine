@@ -1,8 +1,8 @@
 """Command-line entry point for the RAG application."""
 
 from .cli import CLI
-import fire  # noqa
-from fire.core import FireExit  # noqa
+import fire
+from fire.core import FireExit
 import sys
 
 

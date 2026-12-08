@@ -2,6 +2,8 @@ ARGS ?=
 
 SOURCES = src
 
+API = api/__main__:app
+
 PYTHON = python3
 
 CACHE = __pycache__ */__pycache__ .mypy_cache */.mypy_cache
@@ -12,14 +14,13 @@ RM = rm -rf
 
 LINT = --group lint
 
-export UV_CACHE_DIR=/home/$(USER)/goinfre/rag-cache
-export UV_PROJECT_ENVIRONMENT=/home/$(USER)/goinfre/rag-venv
-export HF_HOME=/sgoinfre/students/$(USER)/HF
+#export UV_CACHE_DIR=/home/$(USER)/goinfre/rag-cache
+#export UV_PROJECT_ENVIRONMENT=/home/$(USER)/goinfre/rag-venv
+#export HF_HOME=/sgoinfre/students/$(USER)/HF
 
 install:
-	@rm -f .venv
-	@mkdir -p .venv
-	@if [ ! -L .venv ]; then $(RM) .venv && ln -s $(UV_PROJECT_ENVIRONMENT) .venv; fi
+#	@mkdir -p .venv
+#	@if [ ! -L .venv ]; then $(RM) .venv && ln -s $(UV_PROJECT_ENVIRONMENT) .venv; fi
 	@uv sync
 
 help:
@@ -56,10 +57,13 @@ evaluate: install
 	@uv run $(PYTHON) -m $(SOURCES) evaluate $(ARGS)
 
 run: install
-	@uv run $(PYTHON) -m $(SOURCES) $(ARGS)
+	@uv run $(PYTHON) -m $(SOURCES)
+
+api: install
+	@uv run uvicorn $(API) --reload
 
 debug: install
-	@uv run $(PYTHON) -m $(PDB) $(SOURCES)
+	@uv run $(PYTHON) -m $(PDB)
 
 clean:
 	@find . -path "*__pycache__" -exec rm -rf {} \;
@@ -73,4 +77,4 @@ lint-strict: install
 	@uv run $(LINT) flake8 $(SOURCES)
 	@uv run $(LINT) mypy $(SOURCES) --strict
 
-.PHONY: install index search search_dataset answer answer_dataset evaluate run debug clean lint lint-strict
+.PHONY: install help index search search_dataset answer answer_dataset evaluate run debug clean lint lint-strict

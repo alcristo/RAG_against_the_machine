@@ -136,7 +136,7 @@ def get_python_units(source: str) -> List[Unit]:
     def get_position(node: ast.stmt) -> Tuple[int, int]:
         """Return character bounds for an AST statement."""
 
-        if not node.end_col_offset or not node.end_lineno:
+        if node.end_col_offset is None or node.end_lineno is None:
             raise TypeError(f"invalid type to get position: {node.__class__}")
 
         start_line = node.lineno
