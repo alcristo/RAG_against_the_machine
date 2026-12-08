@@ -1,4 +1,4 @@
-"""Persistent cache for query retrieval results."""
+"""Persistent cache for query retrieval results and answers."""
 
 import json
 import hashlib
@@ -129,3 +129,90 @@ def generate_index_fingerprint() -> str:
     return hashlib.sha256(
         serialized.encode()
     ).hexdigest()
+
+
+class AnswerCache:
+    """Store generated answers and invalidate them when the corpus changes."""
+
+    def __init__(
+        self,
+        path: str = "data/processed/answer_cache.json"
+    ) -> None:
+        """Initialize the cache and load it from disk when valid."""
+
+        self.path = path
+        self.fingerprint = generate_index_fingerprint()
+
+        self.cache: Dict[str, str] = {}
+
+        self.load()
+
+    def load(self) -> None:
+        """Load cached answers when they match the current corpus fingerprint."""
+
+        if not os.path.exists(self.path):
+            return
+
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+
+            if data.get("fingerprint") != self.fingerprint:
+                self.save()
+                return
+
+            self.cache = data.get("answers", {})
+
+        except (OSError, json.JSONDecodeError):
+            self.cache = {}
+
+    def save(self) -> None:
+        """Persist the answer cache atomically to disk."""
+
+        os.makedirs(
+            os.path.dirname(self.path),
+            exist_ok=True
+        )
+
+        data = {
+            "fingerprint": self.fingerprint,
+            "answers": self.cache
+        }
+
+        temporary_path = self.path + ".tmp"
+
+        with open(temporary_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+        os.replace(temporary_path, self.path)
+
+    def generate_key(self, query: str, ids: List[int]) -> str:
+        """Generate a stable key for the query and generation configuration."""
+    
+        payload = {
+            "query": " ".join(query.lower().split()),
+            "chunk_ids": ids
+        }
+    
+        serialized = json.dumps(payload, sort_keys=True)
+    
+        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+    def get(self, query: str, ids: List[int]) -> Optional[str]:
+    
+        key = self.generate_key(query, ids)
+    
+        return self.cache.get(key)
+
+    def set(self, query: str, ids: List[int], answer: str) -> None:
+        """Store a generated answer."""
+
+        key = self.generate_key(query, ids)
+
+        self.cache[key] = answer
+
+    def clear(self) -> None:
+        """Clear cached answers and persist the empty cache."""
+
+        self.cache = {}
+        self.save()
