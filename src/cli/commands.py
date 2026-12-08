@@ -396,7 +396,7 @@ def search(query: str, k: int = 5) -> MinimalSearchResults:
     if k <= 0 or k > 50:
         raise SystemExit(f"invalid k value: {k}; 0 < k ≤ 50")
     if not query:
-        raise SystemExit(f"empty question")
+        raise SystemExit("empty question")
     question = UnansweredQuestion(question=query)
     results = MinimalSearchResults(
         question_id=question.question_id,
@@ -556,9 +556,13 @@ def search_dataset(
         return
 
 
-def answer(query: str, k: int = 5) -> MinimalAnswer:
+def answer(
+    query: str,
+    k: int = 5,
+    model: Any = None,
+    tokenizer: Any = None
+) -> MinimalAnswer:
     """Retrieve sources and generate a grounded answer for one query."""
-
     t0 = time.time()
     sources = search(query, k)
     dt = time.time() - t0
@@ -566,13 +570,14 @@ def answer(query: str, k: int = 5) -> MinimalAnswer:
         print(f"Search finished in {dt:.3f}s")
     else:
         print(f"Search finished in {int(dt // 60)}min {dt % 60:.3f}s")
-    print("Loading model...")
-    model, tokenizer = load_model()
-    print("Loaded model.")
+    if not model or not tokenizer:
+        print("Loading model...")
+        model, tokenizer = load_model()
+        print("Loaded model.")
     print("Generating answer...")
     t0 = time.time()
     if sources:
-        answer = generate_rag_answer(sources, k, model, tokenizer)
+        answer = generate_rag_answer(sources, model, tokenizer)
     dt = time.time() - t0
     if dt < 60:
         print(f"Generation finished in {dt:.3f}s")
@@ -583,7 +588,9 @@ def answer(query: str, k: int = 5) -> MinimalAnswer:
 
 def answer_dataset(
     student_search_results_path: str,
-    save_directory: str
+    save_directory: str,
+    model: Any = None,
+    tokenizer: Any = None
 ):
     """Generate answers for all questions in saved search results."""
 
@@ -605,9 +612,10 @@ def answer_dataset(
     if not 0 < k <= 50:
         print(f"invalid k value: {k}; 0 < k ≤ 50", file=sys.stderr)
         return
-    print("Loading model...")
-    model, tokenizer = load_model()
-    print("Loaded model.")
+    if not model or not tokenizer:
+        print("Loading model...")
+        model, tokenizer = load_model()
+        print("Loaded model.")
     answered_results: List[MinimalAnswer] = []
     for r in tqdm(
         results.search_results,
@@ -615,7 +623,7 @@ def answer_dataset(
         unit="q"
     ):
         try:
-            answer = generate_rag_answer(r, k, model, tokenizer)
+            answer = generate_rag_answer(r, model, tokenizer)
             answered_results.append(answer)
         except BaseException as e:
             print(r.question)

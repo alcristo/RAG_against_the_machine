@@ -5,12 +5,12 @@ from ..models import (
     MinimalSearchResults
 )
 from typing import List, Tuple, Any
+import torch
 
 
 def load_model() -> Tuple[Any, Any]:
     """Load the language model and tokenizer used to generate answers."""
 
-    import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     return (
         AutoModelForCausalLM.from_pretrained(
@@ -50,7 +50,6 @@ Answer:
 
 def generate_rag_answer(
     results: MinimalSearchResults,
-    k: int,
     model: Any,
     tokenizer: Any
 ) -> MinimalAnswer:
@@ -95,14 +94,14 @@ def generate_rag_answer(
     model_inputs = tokenizer([text], return_tensors="pt")
 
     # generate
-    generated_ids = model.generate(
-        **model_inputs,
-        max_new_tokens=256,
-        do_sample=True,
-        temperature=0.7,
-        top_p=0.8,
-        top_k=k
-    )
+    with torch.inference_mode():
+        generated_ids = model.generate(
+            **model_inputs,
+            max_new_tokens=256,
+            do_sample=True,
+            temperature=0.7,
+            top_p=0.8
+        )
 
     # get answer
     output_ids = generated_ids[0][len(model_inputs.input_ids[0]):]
