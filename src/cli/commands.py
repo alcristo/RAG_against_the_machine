@@ -22,7 +22,6 @@ from ..models import (
     StudentSearchResults,
     StudentSearchResultsAndAnswer
 )
-import numpy as np
 from tqdm import tqdm
 from typing import Any, Dict, List, Tuple
 import time
@@ -31,28 +30,345 @@ import sys
 import os
 
 
-def index(max_chunk_size: int = 2000) -> None:
-    """Index the source corpus or incrementally update existing index files."""
+def _validate_index_size(max_chunk_size: int) -> bool:
+    """Validate the requested chunk size and report invalid values."""
 
     if max_chunk_size < 500:
         print("max chunk size can't be lower than 500", file=sys.stderr)
-        return
+        return False
     if max_chunk_size > 2000:
         print("max chunk size can't be greater than 2000", file=sys.stderr)
-        return
+        return False
+    return True
 
-    # load former configuration metadata
-    old_metadata: Dict[str, Any] = {}
+
+def _load_metadata() -> Dict[str, Any]:
+    """Load existing index metadata, or return an empty mapping."""
+
     try:
         with open("data/processed/metadata.json") as f:
-            old_metadata = json.load(f)
+            return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
-        pass
+        return {}
+    except OSError as e:
+        print(e, file=sys.stderr)
+        return {}
+
+
+def _detect_changes(
+    old_metadata: Dict[str, Any],
+    files: List[str],
+    file_metadata: Dict[str, Any]
+) -> Tuple[List[str], List[str], List[str]]:
+    """Find modified, added, and removed corpus files."""
+
+    additions: List[str] = []
+    changes: List[str] = []
+    deletions = [fn for fn in old_metadata["files"] if fn not in files]
+
+    for fn in files:
+        old_file = old_metadata["files"].get(fn)
+        if old_file is None:
+            additions.append(fn)
+        elif old_file["hash"] != file_metadata[fn]["hash"]:
+            changes.append(fn)
+
+    return changes, additions, deletions
+
+
+def _chunk_file(
+    fn: str,
+    start_id: int,
+    max_chunk_size: int
+) -> List[Chunk]:
+    """Chunk one source file and assign it identifiers from start_id."""
+
+    with open(fn) as f:
+        source = f.read()
+    units = (
+        get_python_units(source)
+        if fn.endswith(".py")
+        else get_markdown_units(source)
+    )
+    return assemble_chunks(source, fn, units, start_id, max_chunk_size)
+
+
+def _next_chunk_id(old_chunks: Dict[str, Dict[str, Any]]) -> int:
+    """Return an unused chunk identifier for incremental indexing."""
+
+    chunk_ids = [int(chunk_id) for chunk_id in old_chunks]
+    return max(chunk_ids, default=-1) + 1
+
+
+def _remove_chunks(
+    chunk_ids: List[int],
+    old_chunks: Dict[str, Dict[str, Any]],
+    old_lengths: Dict[Any, int],
+    old_index: Dict[str, Dict[str, int]]
+) -> None:
+    """Remove a file's chunks from all lexical index structures."""
+
+    for chunk_id in chunk_ids:
+        chunk_key = str(chunk_id)
+        old_chunks.pop(chunk_key, None)
+        old_lengths.pop(chunk_key, None)
+        for term in list(old_index):
+            old_index[term].pop(chunk_key, None)
+            if not old_index[term]:
+                old_index.pop(term)
+
+
+def _load_index_data() -> Tuple[
+    Dict[str, Dict[str, int]],
+    Dict[str, Dict[str, Any]],
+    Dict[Any, int]
+]:
+    """Load the serialized lexical index, chunks, and lengths."""
+
+    with open("data/processed/index.json") as f:
+        old_index = json.load(f)
+    with open("data/processed/chunks.json") as f:
+        old_chunks = json.load(f)
+    with open("data/processed/document_length.json") as f:
+        old_lengths = json.load(f)
+    return old_index, old_chunks, old_lengths
+
+
+def _print_elapsed(start: float, message: str) -> None:
+    """Print elapsed time for an indexing operation."""
+
+    elapsed = time.time() - start
+    if elapsed < 60:
+        print(f"{message} in {elapsed:.3f}s")
+    else:
+        print(f"{message} in {elapsed // 60}min {elapsed % 60:.3f}s")
+
+
+def _remove_processed_files() -> None:
+    """Best-effort cleanup after a failed index save."""
+
+    for path in (
+        "data/processed/chunks.json",
+        "data/processed/index.json",
+        "data/processed/document_length.json",
+        "data/processed/embeddings.npy",
+        "data/processed/metadata.json"
+    ):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def _save_full_index(
+    chunks: List[Chunk],
+    lexical_index: Dict[str, Dict[str, int]],
+    document_lengths: Dict[Any, int],
+    semantic_search: SemanticSearch,
+    metadata: Dict[str, Any]
+) -> bool:
+    """Save a complete rebuilt index and return whether it succeeded."""
+
+    try:
+        chunk_dict: Dict[int, Dict[str, Any]] = {}
+        for chunk in chunks:
+            chunk.dump(chunk_dict)
+        os.makedirs("data/processed", exist_ok=True)
+        with open("data/processed/chunks.json", "w") as f:
+            json.dump(chunk_dict, f, indent=2)
+        with open("data/processed/index.json", "w") as f:
+            json.dump(lexical_index, f, indent=2)
+        with open("data/processed/document_length.json", "w") as f:
+            json.dump(document_lengths, f, indent=2)
+        semantic_search.save()
+        with open("data/processed/metadata.json", "w") as f:
+            json.dump(metadata, f, indent=2)
+        return True
+    except (OSError, json.JSONDecodeError) as e:
+        _remove_processed_files()
+        print(e, file=sys.stderr)
+        return False
+
+
+def _save_incremental_index(
+    old_chunks: Dict[str, Dict[str, Any]],
+    old_index: Dict[str, Dict[str, int]],
+    old_lengths: Dict[Any, int],
+    old_metadata: Dict[str, Any],
+    semantic_search: SemanticSearch
+) -> bool:
+    """Persist incremental index structures and embeddings."""
+
+    try:
+        with open("data/processed/chunks.json", "w") as f:
+            json.dump(old_chunks, f, indent=2)
+        with open("data/processed/index.json", "w") as f:
+            json.dump(old_index, f, indent=2)
+        with open("data/processed/document_length.json", "w") as f:
+            json.dump(old_lengths, f, indent=2)
+        semantic_search.save()
+        with open("data/processed/metadata.json", "w") as f:
+            json.dump(old_metadata, f, indent=2)
+        return True
+    except (OSError, json.JSONDecodeError) as e:
+        _remove_processed_files()
+        print(e, file=sys.stderr)
+        return False
+
+
+def _chunks_from_saved_data(
+    old_chunks: Dict[str, Dict[str, Any]],
+    max_chunk_size: int
+) -> List[Chunk]:
+    """Reconstruct Chunk objects for semantic embedding generation."""
+
+    chunks: List[Chunk] = []
+    for chunk_id, metadata in old_chunks.items():
+        fn = metadata["file"]
+        with open(fn) as f:
+            source = f.read()
+        start = metadata["start_index"]
+        end = metadata["end_index"]
+        chunks.append(Chunk(
+            int(chunk_id), fn, source[start:end], start, end,
+            metadata["context"], max_chunk_size
+        ))
+    return chunks
+
+
+def _build_full_index(
+    max_chunk_size: int,
+    files: List[str],
+    file_metadata: Dict[str, Any]
+) -> None:
+    """Chunk, index, embed, and save the complete corpus."""
+
+    indexer = Indexer()
+    chunks: List[Chunk] = []
+    try:
+        for fn in tqdm(files, desc="Chunking files", unit="f"):
+            chunks.extend(_chunk_file(fn, len(chunks), max_chunk_size))
     except OSError as e:
         print(e, file=sys.stderr)
         return
 
-    # read the files
+    for chunk in chunks:
+        file_metadata[chunk.document]["chunks"].append(chunk.id)
+
+    lexical_index, document_lengths = indexer.build_index(chunks)
+
+    print("Generating semantic embeddings...")
+    start = time.time()
+    semantic_search = SemanticSearch(chunks)
+    semantic_search.generate_embeddings()
+    _print_elapsed(start, f"Embedded {len(chunks)} chunks")
+
+    metadata = {"chunk_size": max_chunk_size, "files": file_metadata}
+    _save_full_index(
+        chunks, lexical_index, document_lengths,
+        semantic_search, metadata
+    )
+
+
+def _update_index(
+    max_chunk_size: int,
+    old_metadata: Dict[str, Any],
+    files: List[str],
+    file_metadata: Dict[str, Any]
+) -> None:
+    """Incrementally apply corpus changes and rebuild derived data."""
+
+    changes, additions, deletions = _detect_changes(
+        old_metadata, files, file_metadata
+    )
+    if not any((changes, additions, deletions)):
+        print("no changes were detected")
+        return
+
+    QueryCache().clear()
+    print(
+        "corpus has changed: "
+        f"{len(changes)} modified files, "
+        f"{len(additions)} new files, "
+        f"{len(deletions)} removed files"
+    )
+    print(f"Additions: {additions}")
+    print(f"Changes: {changes}")
+    print(f"Deletions: {deletions}")
+
+    try:
+        old_index, old_chunks, old_lengths = _load_index_data()
+    except (OSError, json.JSONDecodeError) as e:
+        print(e, file=sys.stderr)
+        return
+
+    indexer = Indexer()
+
+    for fn in tqdm(deletions, desc="De-indexing removed files", unit="f"):
+        chunk_ids = old_metadata["files"][fn].get("chunks", [])
+        _remove_chunks(chunk_ids, old_chunks, old_lengths, old_index)
+        old_metadata["files"].pop(fn, None)
+
+    for fn in tqdm(additions, desc="Indexing new files", unit="f"):
+        next_id = _next_chunk_id(old_chunks)
+        new_chunks = _chunk_file(fn, next_id, max_chunk_size)
+        try:
+            fresh_metadata = get_file_metadata([fn])[fn]
+        except OSError as e:
+            print(e, file=sys.stderr)
+            return
+        fresh_metadata["chunks"] = [chunk.id for chunk in new_chunks]
+        old_metadata["files"][fn] = fresh_metadata
+        chunk_dict: Dict[int, Dict[str, Any]] = {}
+        for chunk in new_chunks:
+            chunk.dump(chunk_dict)
+        for key, value in chunk_dict.items():
+            old_chunks[str(key)] = value
+        indexer.update_index(old_index, old_lengths, new_chunks)
+
+    for fn in tqdm(changes, desc="Re-indexing modified files", unit="f"):
+        old_chunk_ids = old_metadata["files"][fn].get("chunks", [])
+        _remove_chunks(old_chunk_ids, old_chunks, old_lengths, old_index)
+        next_id = _next_chunk_id(old_chunks)
+        new_chunks = _chunk_file(fn, next_id, max_chunk_size)
+        try:
+            fresh_metadata = get_file_metadata([fn])[fn]
+        except OSError as e:
+            print(e, file=sys.stderr)
+            return
+        fresh_metadata["chunks"] = [chunk.id for chunk in new_chunks]
+        old_metadata["files"][fn] = fresh_metadata
+        chunk_dict = {}
+        for chunk in new_chunks:
+            chunk.dump(chunk_dict)
+        for key, value in chunk_dict.items():
+            old_chunks[str(key)] = value
+        indexer.update_index(old_index, old_lengths, new_chunks)
+
+    print("Generating new semantic embeddings...")
+    start = time.time()
+    try:
+        chunks = _chunks_from_saved_data(old_chunks, max_chunk_size)
+    except OSError as e:
+        print(e, file=sys.stderr)
+        return
+    semantic_search = SemanticSearch(chunks)
+    semantic_search.generate_embeddings()
+    _print_elapsed(start, f"Embedded {len(old_chunks)} chunks")
+
+    _save_incremental_index(
+        old_chunks, old_index, old_lengths,
+        old_metadata, semantic_search
+    )
+
+
+def index(max_chunk_size: int = 2000) -> None:
+    """Index the source corpus or incrementally update existing index files."""
+
+    if not _validate_index_size(max_chunk_size):
+        return
+
+    old_metadata = _load_metadata()
     files = get_py_md_files("data/raw")
     try:
         file_metadata = get_file_metadata(files)
@@ -60,313 +376,10 @@ def index(max_chunk_size: int = 2000) -> None:
         print(e, file=sys.stderr)
         return
 
-    indexer = Indexer()
-
-    if old_metadata and old_metadata["chunk_size"] != max_chunk_size:
-        # if chunk size has changed, re-index everythng
-        pass
-
-    elif old_metadata:
-        # if old metadata exists, check for changes in the file dataset
-        changes: List[str] = []
-        additions: List[str] = []
-        deletions: List[str] = []
-
-        # get deleted files
-        for key in old_metadata["files"].keys():
-            if key not in files:
-                deletions.append(key)
-
-        for fn in files:
-            # get new files
-            if not old_metadata["files"].get(fn):
-                additions.append(fn)
-                continue
-            old_hash = old_metadata["files"][fn]["hash"]
-            new_hash = file_metadata[fn]["hash"]
-
-            # get changed files
-            if old_hash != new_hash:
-                changes.append(fn)
-
-        if all((not changes, not additions, not deletions)):
-            # if no additions, deletions or changes, no need to re-index
-            print("no changes were detected")
-            return
-
-        # if any change in the database was detected, delete the whole cache
-        cache = QueryCache()
-        cache.clear()
-
-        print(
-            "corpus has changed: "
-            f"{len(changes)} modified files, "
-            f"{len(additions)} new files, "
-            f"{len(deletions)} removed files"
-        )
-        print(f"Additions: {additions}")
-        print(f"Changes: {changes}")
-        print(f"Deletions: {deletions}")
-
-        # load structures
-        with open("data/processed/index.json") as f:
-            old_index: Dict[str, Dict[str, Any]] = json.load(f)
-        with open("data/processed/chunks.json") as f:
-            old_chunks: Dict[str, Dict[str, Any]] = json.load(f)
-        with open("data/processed/document_length.json") as f:
-            old_lengths = json.load(f)
-        index_copy = old_index.copy()
-
-        # empty chunk list for semantic embeddings
-        extra_chunks: List[Chunk] = []
-
-        # index new files
-        for fn in tqdm(
-            additions,
-            desc="Indexing new files",
-            unit="f"
-        ):
-            chunk_ids = [int(k) for k in old_chunks.keys()]
-            nxt_id = max(chunk_ids) + 1
-            with open(fn) as f:
-                source = f.read()
-            if fn.endswith(".py"):
-                units = get_python_units(source)
-            else:
-                units = get_markdown_units(source)
-            new_chunks = assemble_chunks(
-                source, fn, units, nxt_id, max_chunk_size
-            )
-            chunk_ids = [chunk.id for chunk in new_chunks]
-            try:
-                file_metadata = get_file_metadata([fn])
-            except OSError as e:
-                print(e, file=sys.stderr)
-                return
-            old_metadata["files"].update({fn: file_metadata[fn]})
-            old_metadata["files"][fn]["chunks"] = chunk_ids
-            chunk_dict = {}
-            for ch in new_chunks:
-                ch.dump(chunk_dict)
-            for c, v in chunk_dict.items():
-                old_chunks.update({str(c): v})
-            indexer.update_index(old_index, old_lengths, new_chunks)
-            extra_chunks.extend(new_chunks)
-
-        # delete files from structures
-        for fn in tqdm(
-            deletions,
-            desc="De-indexing removed files",
-            unit="f"
-        ):
-            file_chunks = old_metadata["files"][fn]["chunks"]
-            old_metadata["files"].pop(fn)
-            for c in file_chunks:
-                try:
-                    old_chunks.pop(str(c))
-                except KeyError:
-                    pass
-                try:
-                    old_lengths.pop(str(c))
-                except KeyError:
-                    pass
-                for k, v in index_copy.items():
-                    try:
-                        v.pop(str(c))
-                        if not v:
-                            old_index.pop(k)
-                    except KeyError:
-                        pass
-
-        # re-index changed files
-        for fn in tqdm(
-            changes,
-            desc="Re-indexing modified files",
-            unit="f"
-        ):
-            chunk_ids = [int(k) for k in old_chunks.keys()]
-            nxt_id = max(chunk_ids) + 1
-            file_chunks = old_metadata["files"][fn]["chunks"]
-
-            # delete the files with their chunks
-            for c in file_chunks:
-                try:
-                    old_chunks.pop(str(c))
-                except KeyError:
-                    pass
-                try:
-                    old_lengths.pop(str(c))
-                except KeyError:
-                    pass
-                for k, v in index_copy.items():
-                    try:
-                        v.pop(str(c))
-                        if not v:
-                            old_index.pop(k)
-                    except KeyError:
-                        pass
-
-            # re-insert the files with new chunks
-            with open(fn) as f:
-                source = f.read()
-            if fn.endswith(".py"):
-                units = get_python_units(source)
-            else:
-                units = get_markdown_units(source)
-            new_chunks = assemble_chunks(
-                source, fn, units, nxt_id, max_chunk_size
-            )
-            try:
-                file_metadata = get_file_metadata([fn])
-            except OSError as e:
-                print(e, file=sys.stderr)
-                return
-            old_metadata["files"].update({fn: file_metadata[fn]})
-            chunk_ids = [chunk.id for chunk in new_chunks]
-            old_metadata["files"][fn]["chunks"] = chunk_ids
-            chunk_dict: Dict[int, Dict[str, Any]] = {}
-            for ch in new_chunks:
-                ch.dump(chunk_dict)
-            for c, v in chunk_dict.items():
-                old_chunks.update({str(c): v})
-            indexer.update_index(old_index, old_lengths, new_chunks)
-            extra_chunks.extend(new_chunks)
-
-        # re-generate semantic embeddings
-        modifications = changes.copy()
-        modifications.extend(additions)
-        print("Generating new semantic embeddings...")
-        t0 = time.time()
-        old_sem = SemanticSearch()
-        old_sem.load()
-        new_sem = SemanticSearch(extra_chunks)
-        new_sem.generate_embeddings()
-        old_sem.embeddings = np.vstack((
-            old_sem.embeddings, new_sem.embeddings
-        ))
-        dt = time.time() - t0
-        if dt < 60:
-            print(f"Embedded {len(old_chunks)} chunks in {dt:.3f}s")
-        else:
-            print(
-                f"Embedded {len(old_chunks)} chunks in "
-                f"{dt // 60}min {dt % 60:.3f}s"
-            )
-
-        # save new data structures
-        try:
-            with open("data/processed/chunks.json", "w") as f:
-                json.dump(old_chunks, f, indent=2)
-            with open("data/processed/index.json", "w") as f:
-                json.dump(old_index, f, indent=2)
-            with open("data/processed/document_length.json", "w") as f:
-                json.dump(old_lengths, f, indent=2)
-            old_sem.save()
-            with open("data/processed/metadata.json", "w") as f:
-                json.dump(old_metadata, f, indent=2)
-        except (OSError, json.JSONDecodeError) as e:
-            os.chmod("data/processed/chunks.json", 700)
-            os.remove("data/processed/chunks.json")
-            os.chmod("data/processed/index.json", 700)
-            os.remove("data/processed/index.json")
-            os.chmod("data/processed/document_length.json", 700)
-            os.remove("data/processed/document_length.json")
-            os.chmod("data/processed/embeddings.npy", 700)
-            os.remove("data/processed/embeddings.npy")
-            os.chmod("data/processed/metadata.json", 700)
-            os.remove("data/processed/metadata.json")
-            print(e, file=sys.stderr)
-            return
-        return
-
-    # chunk files
-    t0 = time.time()
-    chunks: List[Chunk] = []
-    try:
-        for fn in tqdm(files, desc="Chunking files", unit="f"):
-            with open(fn) as f:
-                source = f.read()
-            if fn.endswith(".py"):
-                units = get_python_units(source)
-            else:
-                units = get_markdown_units(source)
-            chunks.extend(assemble_chunks(
-                source, fn, units, len(chunks), max_chunk_size
-            ))
-    except OSError as e:
-        print(e)
-        return
-    dt = time.time() - t0
-    if dt < 60:
-        print(
-            f"Took {dt:.3f}s "
-            f"to divide {len(files)} files in {len(chunks)} chunks"
-        )
+    if old_metadata and old_metadata.get("chunk_size") == max_chunk_size:
+        _update_index(max_chunk_size, old_metadata, files, file_metadata)
     else:
-        print(
-            f"Took {dt // 60}min {dt % 60:.3f}s "
-            f"to divide {len(files)} files in {len(chunks)} chunks"
-        )
-
-    # save chunks metadata
-    for c in chunks:
-        filename = c.document
-        file_metadata[filename]["chunks"].append(c.id)
-
-    # index chunks
-    t0 = time.time()
-    index, doc_l = indexer.build_index(chunks)
-    dt = time.time() - t0
-    if dt < 60:
-        print(f"Indexed {len(chunks)} chunks in {dt:.3f}s")
-    else:
-        print(f"Indexed {len(chunks)} chunks in {dt // 60}min {dt % 60:.3f}s")
-
-    # semantic embeddings
-    print("Generating semantic embeddings...")
-    t0 = time.time()
-    sem = SemanticSearch(chunks)
-    sem.generate_embeddings()
-    dt = time.time() - t0
-    if dt < 60:
-        print(f"Embedded {len(chunks):.0f} chunks in {dt:.3f}s")
-    else:
-        print(
-            f"Embedded {len(chunks)} chunks in "
-            f"{dt // 60}min {dt % 60:.3f}s"
-        )
-
-    # save index and configuration files
-    try:
-        chunk_dict = {}
-        for c in chunks:
-            c.dump(chunk_dict)
-        os.makedirs("data/processed", exist_ok=True)
-        with open("data/processed/chunks.json", "w") as f:
-            json.dump(chunk_dict, f, indent=2)
-        with open("data/processed/index.json", "w") as f:
-            json.dump(index, f, indent=2)
-        with open("data/processed/document_length.json", "w") as f:
-            json.dump(doc_l, f, indent=2)
-        sem.save()
-        full_metadata: Dict[str, Any] = {
-            "chunk_size": max_chunk_size, "files": file_metadata
-        }
-        with open("data/processed/metadata.json", "w") as f:
-            json.dump(full_metadata, f, indent=2)
-    except (OSError, json.JSONDecodeError) as e:
-        os.chmod("data/processed/chunks.json", 700)
-        os.remove("data/processed/chunks.json")
-        os.chmod("data/processed/index.json", 700)
-        os.remove("data/processed/index.json")
-        os.chmod("data/processed/document_length.json", 700)
-        os.remove("data/processed/document_length.json")
-        os.chmod("data/processed/embeddings.npy", 700)
-        os.remove("data/processed/embeddings.npy")
-        os.chmod("data/processed/metadata.json", 700)
-        os.remove("data/processed/metadata.json")
-        print(e, file=sys.stderr)
-        return
+        _build_full_index(max_chunk_size, files, file_metadata)
 
 
 def _rrf(
@@ -403,8 +416,10 @@ def search(query: str, k: int = 5) -> MinimalSearchResults:
         question=question.question,
         retrieved_sources=[]
     )
+
+    # load cache
     cache = QueryCache()
-    cached_chunk_ids = cache.get(question.question, k)
+    cached_chunk_ids = cache.get(question.question.lower(), k)
     if cached_chunk_ids is not None:
         hybrid_ranks = cached_chunk_ids
         try:
@@ -421,6 +436,8 @@ def search(query: str, k: int = 5) -> MinimalSearchResults:
             )
             results.retrieved_sources.append(source)
         return results
+
+    # not in cache
     try:
         current_file = "data/processed/chunks.json"
         with open(current_file) as f:
@@ -433,18 +450,24 @@ def search(query: str, k: int = 5) -> MinimalSearchResults:
             index = json.load(f)
     except OSError as e:
         raise SystemExit(e)
+
     lex_scorer = BM25(chunks, index, dls)
     lex_scores = lex_scorer.sorted_scores(question.question, k)
+
     sem_scorer = SemanticSearch()
     sem_scorer.load()
     sem_scores = sem_scorer.search(question.question)
+
     lex_ranks: List[int] = [x for x in lex_scores.keys()]
     sem_ranks: List[int] = [int(y["chunk"]) for y in sem_scores]
     hybrid_ranks = [
         chunk_id for _, chunk_id in _rrf(lex_ranks, sem_ranks)[:k]
     ]
-    cache.set(question.question, k, hybrid_ranks)
+
+    # add query to cache
+    cache.set(question.question.lower(), k, hybrid_ranks)
     cache.save()
+
     for i in hybrid_ranks:
         source = MinimalSource(
             file_path=chunks[str(i)]['file'],
@@ -452,6 +475,7 @@ def search(query: str, k: int = 5) -> MinimalSearchResults:
             last_character_index=chunks[str(i)]['end_index']
         )
         results.retrieved_sources.append(source)
+
     return results
 
 
@@ -509,7 +533,7 @@ def search_dataset(
         unit="q"
     ):
         # check cache
-        cached_chunk_ids = cache.get(question.question, k)
+        cached_chunk_ids = cache.get(question.question.lower(), k)
         if cached_chunk_ids is not None:
             hybrid_ranks = cached_chunk_ids
             sources: List[MinimalSource] = []
@@ -533,7 +557,7 @@ def search_dataset(
         hybrid_ranks = [
             chunk_id for _, chunk_id in _rrf(lex_ranks, sem_ranks)[:k]
         ]
-        cache.set(question.question, k, hybrid_ranks)
+        cache.set(question.question.lower(), k, hybrid_ranks)
         sources = []
         for i in hybrid_ranks:
             sources.append(MinimalSource(
@@ -547,6 +571,8 @@ def search_dataset(
             retrieved_sources=sources
         ))
     cache.save()
+
+    # save search results
     try:
         os.makedirs("/".join(save_directory.split('/')[:-1]), exist_ok=True)
         with open(save_directory, 'w') as f:
@@ -563,26 +589,14 @@ def answer(
     tokenizer: Any = None
 ) -> MinimalAnswer:
     """Retrieve sources and generate a grounded answer for one query."""
-    t0 = time.time()
+
     sources = search(query, k)
-    dt = time.time() - t0
-    if dt < 60:
-        print(f"Search finished in {dt:.3f}s")
-    else:
-        print(f"Search finished in {int(dt // 60)}min {dt % 60:.3f}s")
     if not model or not tokenizer:
         print("Loading model...")
         model, tokenizer = load_model()
         print("Loaded model.")
     print("Generating answer...")
-    t0 = time.time()
-    if sources:
-        answer = generate_rag_answer(sources, model, tokenizer)
-    dt = time.time() - t0
-    if dt < 60:
-        print(f"Generation finished in {dt:.3f}s")
-    else:
-        print(f"Generation finished in {int(dt // 60)}min {dt % 60:.3f}s")
+    answer = generate_rag_answer(sources, model, tokenizer)
     return answer
 
 
@@ -642,7 +656,7 @@ def answer_dataset(
         return
 
 
-def recall_at_k(
+def _recall_at_k(
     retrieved_chunks: List[MinimalSource],
     ground_truth: List[MinimalSource],
     k: int
@@ -723,11 +737,14 @@ def evaluate(dataset_path: str, student_search_results_path: str):
         for i in range(n_questions):
             if not isinstance(ground_truth[i], AnsweredQuestion):
                 continue
-            scores.append(recall_at_k(
-                user_sources[i].retrieved_sources,
-                ground_truth[i].sources,  # noqa
-                k
-            ))
+            if isinstance(ground_truth[i], AnsweredQuestion):
+                scores.append(_recall_at_k(
+                    user_sources[i].retrieved_sources,
+                    ground_truth[i].sources,  # noqa
+                    k
+                ))
+            else:
+                scores.append(0.)
         print(f"Recall@{k}: {sum(scores) / n_questions * 100:.1f}%")
         recall[f"recall@{k}"] = sum(scores) / n_questions
 
