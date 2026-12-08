@@ -1,3 +1,5 @@
+"""Expose RAG operations as a Fire-compatible CLI class."""
+
 from .commands import (
     index,
     search,
@@ -10,11 +12,16 @@ from ..models import MinimalSearchResults, MinimalAnswer
 
 
 class CLI:
+    """Provide command-line operations for indexing and RAG evaluation."""
 
     def index(self, max_chunk_size: int = 2000) -> None:
+        """Index or incrementally update the source corpus."""
+
         index(max_chunk_size)
 
     def search(self, query: str, k: int) -> MinimalSearchResults:
+        """Search for the chunks most relevant to a query."""
+
         return search(query, k)
 
     def search_dataset(
@@ -23,9 +30,13 @@ class CLI:
         k: int,
         save_directory: str
     ) -> None:
+        """Search a JSON dataset and save the retrieved sources."""
+
         search_dataset(dataset_path, k, save_directory)
 
     def answer(self, query: str, k: int) -> MinimalAnswer:
+        """Retrieve sources and generate an answer for a query."""
+
         return answer(query, k)
 
     def answer_dataset(
@@ -33,6 +44,8 @@ class CLI:
         student_search_results_path: str,
         save_directory: str
     ) -> None:
+        """Generate answers for all questions in a search-results dataset."""
+
         answer_dataset(student_search_results_path, save_directory)
 
     def evaluate(
@@ -40,4 +53,6 @@ class CLI:
         student_search_results_path: str,
         dataset_path: str
     ) -> None:
+        """Evaluate retrieved sources against a ground-truth dataset."""
+
         evaluate(dataset_path, student_search_results_path)

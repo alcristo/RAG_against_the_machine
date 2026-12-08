@@ -1,3 +1,5 @@
+"""Command-line interface package."""
+
 from .cli import CLI
 
 

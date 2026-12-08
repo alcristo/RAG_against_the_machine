@@ -1,3 +1,5 @@
+"""Implement indexing, retrieval, answer, and evaluation commands."""
+
 from ..chunking import (
     get_py_md_files,
     get_file_metadata,
@@ -30,6 +32,8 @@ import os
 
 
 def index(max_chunk_size: int = 2000) -> None:
+    """Index the source corpus or incrementally update existing index files."""
+
     if max_chunk_size < 500:
         print("max chunk size can't be lower than 500", file=sys.stderr)
         return
@@ -95,10 +99,10 @@ def index(max_chunk_size: int = 2000) -> None:
         cache.clear()
 
         print(
-            "file dataset has changed: "
+            "corpus has changed: "
             f"{len(changes)} modified files, "
-            f"{len(additions)} additions, "
-            f"{len(deletions)} deletions"
+            f"{len(additions)} new files, "
+            f"{len(deletions)} removed files"
         )
         print(f"Additions: {additions}")
         print(f"Changes: {changes}")
@@ -113,8 +117,48 @@ def index(max_chunk_size: int = 2000) -> None:
             old_lengths = json.load(f)
         index_copy = old_index.copy()
 
+        # empty chunk list for semantic embeddings
+        extra_chunks: List[Chunk] = []
+
+        # index new files
+        for fn in tqdm(
+            additions,
+            desc="Indexing new files",
+            unit="f"
+        ):
+            chunk_ids = [int(k) for k in old_chunks.keys()]
+            nxt_id = max(chunk_ids) + 1
+            with open(fn) as f:
+                source = f.read()
+            if fn.endswith(".py"):
+                units = get_python_units(source)
+            else:
+                units = get_markdown_units(source)
+            new_chunks = assemble_chunks(
+                source, fn, units, nxt_id, max_chunk_size
+            )
+            chunk_ids = [chunk.id for chunk in new_chunks]
+            try:
+                file_metadata = get_file_metadata([fn])
+            except OSError as e:
+                print(e, file=sys.stderr)
+                return
+            old_metadata["files"].update({fn: file_metadata[fn]})
+            old_metadata["files"][fn]["chunks"] = chunk_ids
+            chunk_dict = {}
+            for ch in new_chunks:
+                ch.dump(chunk_dict)
+            for c, v in chunk_dict.items():
+                old_chunks.update({str(c): v})
+            indexer.update_index(old_index, old_lengths, new_chunks)
+            extra_chunks.extend(new_chunks)
+
         # delete files from structures
-        for fn in deletions:
+        for fn in tqdm(
+            deletions,
+            desc="De-indexing removed files",
+            unit="f"
+        ):
             file_chunks = old_metadata["files"][fn]["chunks"]
             old_metadata["files"].pop(fn)
             for c in file_chunks:
@@ -134,11 +178,12 @@ def index(max_chunk_size: int = 2000) -> None:
                     except KeyError:
                         pass
 
-        # empty chunk list for semantic embeddings
-        extra_chunks: List[Chunk] = []
-
         # re-index changed files
-        for fn in changes:
+        for fn in tqdm(
+            changes,
+            desc="Re-indexing modified files",
+            unit="f"
+        ):
             chunk_ids = [int(k) for k in old_chunks.keys()]
             nxt_id = max(chunk_ids) + 1
             file_chunks = old_metadata["files"][fn]["chunks"]
@@ -180,35 +225,6 @@ def index(max_chunk_size: int = 2000) -> None:
             chunk_ids = [chunk.id for chunk in new_chunks]
             old_metadata["files"][fn]["chunks"] = chunk_ids
             chunk_dict: Dict[int, Dict[str, Any]] = {}
-            for ch in new_chunks:
-                ch.dump(chunk_dict)
-            for c, v in chunk_dict.items():
-                old_chunks.update({str(c): v})
-            indexer.update_index(old_index, old_lengths, new_chunks)
-            extra_chunks.extend(new_chunks)
-
-        # index new files
-        for fn in additions:
-            chunk_ids = [int(k) for k in old_chunks.keys()]
-            nxt_id = max(chunk_ids) + 1
-            with open(fn) as f:
-                source = f.read()
-            if fn.endswith(".py"):
-                units = get_python_units(source)
-            else:
-                units = get_markdown_units(source)
-            new_chunks = assemble_chunks(
-                source, fn, units, nxt_id, max_chunk_size
-            )
-            chunk_ids = [chunk.id for chunk in new_chunks]
-            try:
-                file_metadata = get_file_metadata([fn])
-            except OSError as e:
-                print(e, file=sys.stderr)
-                return
-            old_metadata["files"].update({fn: file_metadata[fn]})
-            old_metadata["files"][fn]["chunks"] = chunk_ids
-            chunk_dict = {}
             for ch in new_chunks:
                 ch.dump(chunk_dict)
             for c, v in chunk_dict.items():
@@ -359,6 +375,8 @@ def _rrf(
     w: float = 0.1,
     k: float = 60
 ) -> List[Tuple[float, int]]:
+    """Fuse lexical and semantic rankings using reciprocal rank fusion."""
+
     if w < 0 or w > 1:
         raise ValueError(f"invalid weight: {w}; must be in [0,1]")
     scores: Dict[int, float] = {}
@@ -373,6 +391,8 @@ def _rrf(
 
 
 def search(query: str, k: int = 5) -> MinimalSearchResults:
+    """Retrieve the top source spans for a text query."""
+
     if k <= 0 or k > 50:
         raise SystemExit(f"invalid k value: {k}; 0 < k ≤ 50")
     if not query:
@@ -440,6 +460,8 @@ def search_dataset(
     k: int,
     save_directory: str
 ):
+    """Search every question in a JSON dataset and save search results."""
+
     if not 0 < k <= 50:
         print(f"invalid k value: {k}; 0 < k ≤ 50", file=sys.stderr)
         return
@@ -535,6 +557,8 @@ def search_dataset(
 
 
 def answer(query: str, k: int = 5) -> MinimalAnswer:
+    """Retrieve sources and generate a grounded answer for one query."""
+
     t0 = time.time()
     sources = search(query, k)
     dt = time.time() - t0
@@ -561,6 +585,8 @@ def answer_dataset(
     student_search_results_path: str,
     save_directory: str
 ):
+    """Generate answers for all questions in saved search results."""
+
     try:
         with open(save_directory) as f:
             pass
@@ -613,6 +639,7 @@ def recall_at_k(
     ground_truth: List[MinimalSource],
     k: int
 ):
+    """Calculate recall by checking for overlapping source spans."""
 
     retrieved = retrieved_chunks[:k]
 
@@ -643,6 +670,8 @@ def recall_at_k(
 
 
 def evaluate(dataset_path: str, student_search_results_path: str):
+    """Evaluate student retrieval results against a ground-truth dataset."""
+
     try:
         with open(dataset_path) as f:
             real = RagDataset.model_validate_json(f.read())

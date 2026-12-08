@@ -1,3 +1,6 @@
+"""Lexical indexing package."""
+
+
 from .rag_index import Indexer
 
 

@@ -1,3 +1,5 @@
+"""Persistent query-cache package."""
+
 from .cache import QueryCache
 
 

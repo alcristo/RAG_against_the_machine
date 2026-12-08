@@ -1,3 +1,5 @@
+"""Parse Python and Markdown sources into retrievable chunks."""
+
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 import ast
@@ -5,17 +7,16 @@ from typing import List, Tuple, Dict, Any
 
 
 class Chunk:
-    """
-    Chunk class for storage of file contents.
+    """Store one bounded source chunk and its retrieval metadata.
 
     Args:
-        chunk_id: The chunk ID.
-        doc_id: The document ID.
-        content: The stored content.
-        start_index: The character index in the file where the chunk starts.
-        end_index: The character index in the file where the chunk stops.
-        context: A string to enhance retrieval.
-        max_chars: The maximum number of characters `content` can have.
+        chunk_id: The chunk identifier.
+        doc_id: The document identifier.
+        content: The stored chunk content.
+        start_index: The character offset where the chunk starts.
+        end_index: The character offset where the chunk ends.
+        context: Context used to improve retrieval.
+        max_chars: The maximum number of characters allowed.
     """
 
     def __init__(
@@ -28,6 +29,7 @@ class Chunk:
         context: str = "",
         max_chars: int = 2000
     ) -> None:
+        """Initialize a source chunk and validate its size."""
         if any((
             len(content) > max_chars,
             end_index - start_index - 1 > max_chars
@@ -41,6 +43,7 @@ class Chunk:
         self.context = context
 
     def to_dict(self) -> Dict[str, Any]:
+        """Return the serializable core metadata for this chunk."""
         return {
             "id": self.id,
             "file": self.document,
@@ -50,6 +53,7 @@ class Chunk:
         }
 
     def dump(self, chunk_dict: Dict[int, Dict[str, Any]]) -> None:
+        """Add this chunk's indexable metadata to a dictionary."""
         chunk_dict[self.id] = {
             "file": self.document,
             "context": self.context,
@@ -59,6 +63,8 @@ class Chunk:
 
 
 class Unit:
+    """Represent a source segment and its contextual metadata."""
+
     def __init__(
         self,
         start_index: int,
@@ -67,6 +73,7 @@ class Unit:
         context: str = "",
         unit_type: str = ""
     ) -> None:
+        """Initialize a source unit and its location metadata."""
         self.start_index = start_index
         self.end_index = end_index
         self.content = content
@@ -75,6 +82,7 @@ class Unit:
 
 
 def build_line_offsets(source: str) -> List[int]:
+    """Return character offsets at the start of each source line."""
     offsets = [0]
 
     for line in source.splitlines(keepends=True):
@@ -89,6 +97,7 @@ def split_oversized_unit(
     end: int,
     max_chars: int = 2000
 ):
+    """Yield bounded character ranges for an oversized source unit."""
     while end - start > max_chars:
         limit = start + max_chars
 
@@ -107,6 +116,7 @@ def split_oversized_unit(
 
 
 def get_python_units(source: str) -> List[Unit]:
+    """Extract syntax-aware units from Python source code."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -118,11 +128,13 @@ def get_python_units(source: str) -> List[Unit]:
     units: List[Unit] = []
 
     def position_to_offset(lineno: int, byte_col: int) -> int:
+        """Convert an AST position to a source character offset."""
         line = lines[lineno - 1]
         char_col = len(line.encode("utf-8")[:byte_col].decode("utf-8"))
         return line_offsets[lineno - 1] + char_col
 
     def get_position(node: ast.stmt) -> Tuple[int, int]:
+        """Return character bounds for an AST statement."""
         start_line = node.lineno
         end_line = node.end_lineno
 
@@ -141,6 +153,7 @@ def get_python_units(source: str) -> List[Unit]:
         return start, end
 
     def add_unit(node: ast.stmt, context: str, unit_type: str) -> None:
+        """Append an AST statement as a source unit."""
         start, end = get_position(node)
 
         if start >= end:
@@ -149,12 +162,14 @@ def get_python_units(source: str) -> List[Unit]:
         units.append(Unit(start, end, source[start:end], context, unit_type))
 
     def is_function(node: ast.stmt) -> bool:
+        """Return whether a node is a synchronous or async function."""
         return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
 
     def visit_function(
         node: ast.FunctionDef | ast.AsyncFunctionDef,
         parents: List[str]
     ) -> None:
+        """Add a function and recursively visit nested declarations."""
         name: str = node.name
 
         context_parts = parents + [f"Function: {name}"]
@@ -171,6 +186,7 @@ def get_python_units(source: str) -> List[Unit]:
                 visit_class(child, context_parts)
 
     def visit_class(node: ast.ClassDef, parents: List[str]) -> None:
+        """Add a class and recursively visit its direct members."""
         context_parts = parents + [f"Class: {node.name}"]
         context = " > ".join(context_parts)
 
@@ -214,7 +230,7 @@ def get_python_units(source: str) -> List[Unit]:
 
 
 def get_markdown_units(source: str) -> List[Unit]:
-
+    """Extract block and container units from Markdown source."""
     md = MarkdownIt().enable("table")
     tokens = md.parse(source)
 
@@ -236,10 +252,11 @@ def get_markdown_units(source: str) -> List[Unit]:
         "paragraph_open": "paragraph",
         "fence": "code",
         "code_block": "code",
-        "htlm_block": "html"
+        "html_block": "html"
     }
 
     def add_unit(token: Token, context: str, unit_type: str) -> None:
+        """Append a mapped Markdown token as a source unit."""
         if token.map is None:
             return
 
@@ -315,11 +332,12 @@ def assemble_chunks(
     max_chars: int = 2000,
     overlap_units: int = 1
 ) -> List[Chunk]:
+    """Combine source units into bounded chunks with context."""
     chunks: List[Chunk] = []
     current_units: List[Unit] = []
-    # chunk_id = 0
 
     def save_chunk():
+        """Save accumulated units as one chunk and advance the ID."""
         nonlocal chunk_id
         if not current_units:
             return
@@ -365,13 +383,16 @@ def assemble_chunks(
                 save_chunk()
                 current_units = []
             continue
+
         if not current_units:
             current_units.append(unit)
             continue
+
         candidate_start = current_units[0].start_index
         candidate_end = unit.end_index
         candidate_size = candidate_end - candidate_start
         same_context = current_units[-1].context == unit.context
+
         if candidate_size <= max_chars and same_context:
             current_units.append(unit)
         else:

@@ -1,3 +1,5 @@
+"""Answer generation package."""
+
 from .answer import load_model, generate_rag_answer
 
 

@@ -1,3 +1,5 @@
+"""Discover source files and derive their metadata for indexing."""
+
 from typing import List, Dict, Any
 from hashlib import sha256
 import os

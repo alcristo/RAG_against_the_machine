@@ -1,11 +1,15 @@
+"""Semantic retrieval based on dense vector embeddings."""
+
 import numpy as np
 import json
 from typing import List, Dict, Any, Optional
 
 
 class SemanticSearch:
+    """Generate and search chunk embeddings using a sentence encoder."""
 
     def __init__(self, chunks: Optional[List[Any]] = None) -> None:
+        """Initialize the encoder and optional chunk embeddings."""
         self.chunk_ids: List[int] = []
         self.contents: List[str] = []
         if chunks:
@@ -25,24 +29,29 @@ class SemanticSearch:
         self.embeddings: Any = None
 
     def generate_embeddings(self) -> None:
+        """Encode chunk contents and store their embeddings."""
         self.embeddings = self.model.encode(self.contents)
         print(f"Embeddings generated; size: {self.embeddings.shape}")
 
     def save(self, path: str = "data/processed/embeddings.npy") -> None:
+        """Save generated embeddings to a NumPy file."""
         np.save(path, self.embeddings)
 
     def load(self, path: str = "data/processed/embeddings.npy") -> None:
+        """Load chunk identifiers and embeddings from disk."""
         with open("data/processed/chunks.json") as f:
             chunk_dict = json.load(f)
             self.chunk_ids = [int(k) for k in chunk_dict.keys()]
         self.embeddings = np.load(path)
 
     def encode_queries(self, queries: List[str]) -> List[Any]:
+        """Normalize and encode a list of questions."""
         queries = [q.lower().replace("_", " ") for q in queries]
 
         return self.model.encode(queries)
 
     def search(self, query: str) -> List[Dict[str, Any]]:
+        """Rank chunks semantically for a text query."""
         if self.embeddings is None:
             raise ValueError("Embeddings have not been generated.")
 
@@ -63,7 +72,7 @@ class SemanticSearch:
         ]
 
     def search_embeddings(self, query_embedding: Any) -> List[Dict[str, Any]]:
-
+        """Rank chunks semantically for a precomputed query embedding."""
         if self.embeddings is None:
             raise ValueError("Embeddings have not been generated.")
 

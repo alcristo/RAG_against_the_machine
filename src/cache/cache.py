@@ -1,3 +1,5 @@
+"""Persistent cache for query retrieval results."""
+
 import json
 import hashlib
 import os
@@ -6,11 +8,13 @@ from typing import List, Dict, Optional
 
 
 class QueryCache:
+    """Store query results and invalidate them when the corpus changes."""
 
     def __init__(
         self,
         path: str = "data/processed/query_cache.json"
     ) -> None:
+        """Initialize the cache and load it from disk when valid."""
 
         self.path = path
         self.fingerprint = generate_index_fingerprint()
@@ -20,6 +24,7 @@ class QueryCache:
         self.load()
 
     def load(self) -> None:
+        """Load cache data when it matches the current corpus fingerprint."""
 
         if not os.path.exists(self.path):
             return
@@ -38,6 +43,7 @@ class QueryCache:
             self.cache = {}
 
     def save(self) -> None:
+        """Persist the cache atomically to disk."""
 
         os.makedirs(
             os.path.dirname(self.path),
@@ -57,6 +63,7 @@ class QueryCache:
         os.replace(temporary_path, self.path)
 
     def generate_key(self, query: str, k: int) -> str:
+        """Generate a stable key for normalized query text and result count."""
 
         payload = {
             "query": " ".join(query.lower().split()),
@@ -70,24 +77,28 @@ class QueryCache:
         ).hexdigest()
 
     def get(self, query: str, k: int) -> Optional[List[int]]:
+        """Return cached chunk identifiers for a query and result count."""
 
         key = self.generate_key(query, k)
 
         return self.cache.get(key)
 
     def set(self, query: str, k: int, chunk_ids: List[int]) -> None:
+        """Store chunk identifiers for a query and result count."""
 
         key = self.generate_key(query, k)
 
         self.cache[key] = chunk_ids
 
     def clear(self) -> None:
+        """Clear cached queries and persist the empty cache."""
 
         self.cache = {}
         self.save()
 
 
 def file_hash(path: str) -> str:
+    """Return the SHA-256 hash of a file."""
 
     sha256 = hashlib.sha256()
 
@@ -99,6 +110,7 @@ def file_hash(path: str) -> str:
 
 
 def generate_index_fingerprint() -> str:
+    """Return a fingerprint representing the current search-index data."""
 
     files = [
         "data/processed/chunks.json",

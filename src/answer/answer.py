@@ -1,3 +1,5 @@
+"""Load the answer-generation model and generate context-grounded answers."""
+
 from ..models import (
     MinimalAnswer,
     MinimalSearchResults
@@ -6,6 +8,8 @@ from typing import List, Tuple, Any
 
 
 def load_model() -> Tuple[Any, Any]:
+    """Load the language model and tokenizer used to generate answers."""
+
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     return (
@@ -50,6 +54,7 @@ def generate_rag_answer(
     model: Any,
     tokenizer: Any
 ) -> MinimalAnswer:
+    """Generate an answer from retrieved sources for a search result."""
 
     # get chunk contents
     contents: List[str] = []

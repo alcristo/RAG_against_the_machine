@@ -1,3 +1,5 @@
+"""Lexical retrieval implementation using the BM25 ranking function."""
+
 import re
 from math import log
 from typing import Any, List, Set, Dict
@@ -6,6 +8,7 @@ from nltk.stem import WordNetLemmatizer
 
 
 class BM25:
+    """Rank chunks against queries using BM25 term statistics."""
 
     def __init__(
         self,
@@ -13,6 +16,8 @@ class BM25:
         index: Dict[str, Dict[str, int]],
         document_lengths: Dict[str, int],
     ) -> None:
+        """Initialize BM25 statistics and NLP resources."""
+
         self.chunks = chunks
         self.index = index
         self.lengths = document_lengths
@@ -25,6 +30,7 @@ class BM25:
         self.idf_cache: Dict[str, float] = {}
 
     def tokenize_string(self, text: str) -> List[Any]:
+        """Normalize text and lemmatize its alphanumeric tokens."""
 
         tokens = re.findall(r"[a-zA-Z0-9_]+", text.lower())
         result: List[Any] = []
@@ -40,12 +46,18 @@ class BM25:
         return result
 
     def tf(self, term: str, chunk_id: int,) -> int:
+        """Return the frequency of a term in a chunk."""
+
         return self.index.get(term, {}).get(str(chunk_id), 0)
 
     def df(self, term: str) -> int:
+        """Return the number of chunks containing a term."""
+
         return len(self.index.get(term, {}))
 
     def idf(self, term: str) -> float:
+        """Return the cached inverse document frequency of a term."""
+
         if term not in self.idf_cache:
             df = self.df(term)
 
@@ -60,6 +72,8 @@ class BM25:
         k1: float = 1.5,
         b: float = .75
     ) -> float:
+        """Compute the BM25 score for a chunk against query terms."""
+
         if b < 0 or b > 1:
             b = .75
         score = 0.
@@ -77,6 +91,7 @@ class BM25:
         k1: float = 1.5,
         b: float = .75
     ) -> Dict[int, float]:
+        """Return chunk scores sorted from highest to lowest relevance."""
 
         if b < 0 or b > 1:
             b = .75
