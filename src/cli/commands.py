@@ -47,7 +47,7 @@ def _load_metadata() -> Dict[str, Any]:
 
     try:
         with open("data/processed/metadata.json") as f:
-            return json.load(f)
+            return dict(json.load(f))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     except OSError as e:
@@ -483,7 +483,7 @@ def search_dataset(
     dataset_path: str,
     k: int,
     save_directory: str
-):
+) -> None:
     """Search every question in a JSON dataset and save search results."""
 
     if not 0 < k <= 50:
@@ -605,7 +605,7 @@ def answer_dataset(
     save_directory: str,
     model: Any = None,
     tokenizer: Any = None
-):
+) -> None:
     """Generate answers for all questions in saved search results."""
 
     try:
@@ -643,7 +643,6 @@ def answer_dataset(
             print(r.question)
             print(e)
             return
-        # print(f"\n{answer.question}\n{answer.answer}\n\n")
     final_results = StudentSearchResultsAndAnswer(
         search_results=answered_results, k=k
     )
@@ -660,7 +659,7 @@ def _recall_at_k(
     retrieved_chunks: List[MinimalSource],
     ground_truth: List[MinimalSource],
     k: int
-):
+) -> float:
     """Calculate recall by checking for overlapping source spans."""
 
     retrieved = retrieved_chunks[:k]
@@ -691,7 +690,7 @@ def _recall_at_k(
     return relevant_spans_retrieved / len(ground_truth)
 
 
-def evaluate(dataset_path: str, student_search_results_path: str):
+def evaluate(dataset_path: str, student_search_results_path: str) -> None:
     """Evaluate student retrieval results against a ground-truth dataset."""
 
     try:
@@ -734,17 +733,13 @@ def evaluate(dataset_path: str, student_search_results_path: str):
 
     for k in ks:
         scores = []
-        for i in range(n_questions):
-            if not isinstance(ground_truth[i], AnsweredQuestion):
-                continue
-            if isinstance(ground_truth[i], AnsweredQuestion):
+        for i, q in enumerate(ground_truth):
+            if isinstance(q, AnsweredQuestion):
                 scores.append(_recall_at_k(
                     user_sources[i].retrieved_sources,
-                    ground_truth[i].sources,  # noqa
+                    q.sources,
                     k
                 ))
-            else:
-                scores.append(0.)
         print(f"Recall@{k}: {sum(scores) / n_questions * 100:.1f}%")
         recall[f"recall@{k}"] = sum(scores) / n_questions
 

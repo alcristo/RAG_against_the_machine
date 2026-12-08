@@ -32,7 +32,7 @@ class UnansweredQuestion(BaseModel):
     question_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     question: str
 
-    def __str__(self):
+    def __str__(self) -> str:
         """Return the unanswered question as readable text."""
         return self.question
 

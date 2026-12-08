@@ -96,7 +96,7 @@ def split_oversized_unit(
     start: int,
     end: int,
     max_chars: int = 2000
-):
+) -> Any:
     """Yield bounded character ranges for an oversized source unit."""
     while end - start > max_chars:
         limit = start + max_chars
@@ -135,6 +135,10 @@ def get_python_units(source: str) -> List[Unit]:
 
     def get_position(node: ast.stmt) -> Tuple[int, int]:
         """Return character bounds for an AST statement."""
+
+        if not node.end_col_offset or not node.end_lineno:
+            raise TypeError(f"invalid type to get position: {node.__class__}")
+
         start_line = node.lineno
         end_line = node.end_lineno
 
@@ -180,7 +184,7 @@ def get_python_units(source: str) -> List[Unit]:
 
         # nested functions and classes
         for child in node.body:
-            if is_function(child):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 visit_function(child, context_parts)
             elif isinstance(child, ast.ClassDef):
                 visit_class(child, context_parts)
@@ -208,7 +212,7 @@ def get_python_units(source: str) -> List[Unit]:
 
         # visit direct class members
         for child in node.body:
-            if is_function(child):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 visit_function(child, context_parts)
             elif isinstance(child, ast.ClassDef):
                 visit_class(child, context_parts)
@@ -218,7 +222,7 @@ def get_python_units(source: str) -> List[Unit]:
 
     # module-level statements
     for node in tree.body:
-        if is_function(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             visit_function(node, [])
         elif isinstance(node, ast.ClassDef):
             visit_class(node, [])
@@ -336,7 +340,7 @@ def assemble_chunks(
     chunks: List[Chunk] = []
     current_units: List[Unit] = []
 
-    def save_chunk():
+    def save_chunk() -> None:
         """Save accumulated units as one chunk and advance the ID."""
         nonlocal chunk_id
         if not current_units:

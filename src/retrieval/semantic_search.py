@@ -44,7 +44,7 @@ class SemanticSearch:
             self.chunk_ids = [int(k) for k in chunk_dict.keys()]
         self.embeddings = np.load(path)
 
-    def encode_queries(self, queries: List[str]) -> List[Any]:
+    def encode_queries(self, queries: List[str]) -> Any:
         """Normalize and encode a list of questions."""
         queries = [q.lower().replace("_", " ") for q in queries]
 
