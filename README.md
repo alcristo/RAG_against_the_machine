@@ -49,8 +49,8 @@ When the lexical index and semantic embeddings have been generated, the followin
 
 Each time the corpus is changed, both lexical index and semantic embeddings are outdated, so they need to be updated, usually rebuilding both from scratch. However, incremental indexing speeds this process up by updating only the files that have changed in any way. This is detected by the file hashes in the aforementioned metadata file. The process of managing these files is different depending on the change:
 
+- Added files: new chunks, with IDs starting from the next to the former highest one, are added to the index, document lengths and embeddings. The new embeddings are stacked with the old ones.
 - Deleted files: the chunk IDs related to those files are removed from the lexical index and document lengths. The embeddings corresponding to such files are ignored.
-- Added files: new chunks, with IDs starting from the next to the former highest one, are added to the index, document lengths and embeddings.
 - Changed files: They are detected using the file hash from the metadata file. The old IDs corresponding to the chunks in those files are removed and new ones are generated with the aforementioned method.
 
 If the max_chunk_size is different to the one used for indexing, the index and embeddings are rebuilt from scratch.
@@ -113,7 +113,9 @@ As said before, the lexical index, semantic embeddings and all other files gener
 
 Query cache was implemented to speed up repeated queries. At every query, the function checks whether that question had been asked before, and if it was asked with the amount of requested sources. If it was asked with a number of sources lower than the one in the cache, it will take such answers and skip the whole search algorithm.
 
-Query cache is erased every time the index changes or is rebuilt.
+Answer cache was also implemented to speed up generation of answers to repeated questions. It saves the answer bound to the SHA256 combination of the question and the list of retrieved sources.
+
+Query and answer caches are erased every time the index changes or is rebuilt.
 
 ### Performance analysis
 
@@ -149,7 +151,7 @@ Chunk size benchmark:
 | 1200 | 33508 | 79.8% | 84% |
 | 1500 | 30716 | 80.8% | 84% |
 | 1700 | 29448 | 77.8% | 85% |
-| 2000 | 28136 | 81.8% | 87% |
+| 2000 | 28140 | 81.8% | 87% |
 
 ### Challenges faced
 
@@ -157,10 +159,67 @@ Testing answers for the whole dataset took much time (about an hour) in the usua
 
 ## Instructions
 
+To install the dependencies, run:
+
+```bash
+make install
+```
+
+To index the corpus, run:
+
+```bash
+uv run python3 -m src index -max_chunk_size [int]
+```
+
+To search sources for a question, run:
+
+```bash
+uv run python3 -m src search -query [question] -k [int]
+```
+
+To search sources for a dataset f questions, run:
+
+```bash
+uv run python3 -m src search_dataset -dataset_path [path] -k [int] -save_directory [path]
+```
+
+To make a LLM answer a question, run:
+
+```bash
+uv run python3 -m src answer -query [question] -k [int]
+```
+
+To make a LLM answer a set of questions using the sources obtained in `search_dataset`, run:
+
+```bash
+uv run python3 -m src answer_dataset -student_search_results_path [path] -save_directory [path]
+```
+
+To evaluate the recall@k scores of a set of sources, run:
+
+```bash
+uv run python3 -m src evaluate -student_search_results_path [path] -dataset_path [path]
+```
+
+### API
+
+This project implements a HTTP API with two endpoints for searching sources for a question and answering it. To use it, run one of these commands:
+
+```bash
+uv run python -m api.__main__:app
+make api
+```
+
+Then, search in your browser:
+
+```
+http://127.0.0.1:8000/docs
+```
+
 ### Example usage
 
 ## Resources
 
 ### AI usage
 
-AI was used to generate several iterations of the chunking algorithm code, which was revised by the author, who added comments and additional context. AI was also used for debugging.
+AI was used to generate several iterations of the chunking algorithm code, which was revised by the author, who added comments and additional context. AI was also used for debugging and refactoring.
