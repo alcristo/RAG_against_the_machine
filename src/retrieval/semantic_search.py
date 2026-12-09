@@ -22,16 +22,23 @@ class SemanticSearch:
                 + c.content
                 for c in chunks
             ]
-        from static_embed_runner import StaticEmbedRunner  # type: ignore
-        self.model = StaticEmbedRunner.load(
-            "sentence-transformers/static-retrieval-mrl-en-v1"
+        from sentence_transformers import SentenceTransformer
+        self.model = SentenceTransformer(
+            "sentence-transformers/static-retrieval-mrl-en-v1",
+            device="cpu"
         )
         self.embeddings: Any = None
 
     def generate_embeddings(self) -> None:
         """Encode chunk contents and store their embeddings."""
-        self.embeddings = self.model.encode(self.contents)
-        print(f"Embeddings generated; size: {self.embeddings.shape}")
+
+        self.embeddings = self.model.encode(
+            self.contents,
+            batch_size=256,
+            show_progress_bar=True,
+            convert_to_numpy=True,
+            normalize_embeddings=True
+        )
 
     def save(self, path: str = "data/processed/embeddings.npy") -> None:
         """Save generated embeddings to a NumPy file."""
@@ -48,7 +55,11 @@ class SemanticSearch:
         """Normalize and encode a list of questions."""
         queries = [q.lower().replace("_", " ") for q in queries]
 
-        return self.model.encode(queries)
+        return self.model.encode(
+            queries,
+            convert_to_numpy=True,
+            normalize_embeddings=True
+        )
 
     def search(self, query: str) -> List[Dict[str, Any]]:
         """Rank chunks semantically for a text query."""

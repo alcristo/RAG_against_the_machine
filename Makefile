@@ -69,11 +69,11 @@ clean:
 	@find . -path "*__pycache__" -exec rm -rf {} \;
 	@find . -path ".mypy_cache" -exec rm -rf {} \;
 
-lint: install
+lint:
 	@uv run $(LINT) flake8 $(SOURCES)
 	@uv run $(LINT) mypy $(SOURCES) --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
-lint-strict: install
+lint-strict:
 	@uv run $(LINT) flake8 $(SOURCES)
 	@uv run $(LINT) mypy $(SOURCES) --strict
 

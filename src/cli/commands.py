@@ -257,11 +257,8 @@ def _build_full_index(
 
     lexical_index, document_lengths = indexer.build_index(chunks)
 
-    print("Generating semantic embeddings...")
-    start = time.time()
     semantic_search = SemanticSearch(chunks)
     semantic_search.generate_embeddings()
-    _print_elapsed(start, f"Embedded {len(chunks)} chunks")
 
     metadata = {"chunk_size": max_chunk_size, "files": file_metadata}
     _save_full_index(
@@ -345,8 +342,6 @@ def _update_index(
             old_chunks[str(key)] = value
         indexer.update_index(old_index, old_lengths, new_chunks)
 
-    print("Generating new semantic embeddings...")
-    start = time.time()
     try:
         chunks = _chunks_from_saved_data(old_chunks, max_chunk_size)
     except OSError as e:
@@ -354,7 +349,6 @@ def _update_index(
         return
     semantic_search = SemanticSearch(chunks)
     semantic_search.generate_embeddings()
-    _print_elapsed(start, f"Embedded {len(old_chunks)} chunks")
 
     _save_incremental_index(
         old_chunks, old_index, old_lengths,
