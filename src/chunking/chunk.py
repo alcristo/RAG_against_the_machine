@@ -93,26 +93,48 @@ def build_line_offsets(source: str) -> List[int]:
 
 def split_oversized_unit(
     source: str,
-    start: int,
-    end: int,
+    unit: Unit,
     max_chars: int = 2000
-) -> Any:
-    """Yield bounded character ranges for an oversized source unit."""
-    while end - start > max_chars:
-        limit = start + max_chars
+) -> List[Unit]:
+    """Split oversized units using source line boundaries."""
 
-        split_at = source.rfind("\n", start, limit)
+    if len(unit.content) <= max_chars:
+        return [unit]
 
-        if split_at <= start or split_at < start + max_chars // 2:
-            split_at = limit
+    result: List[Unit] = []
+
+    start = unit.start_index
+    end = unit.end_index
+
+    while start < end:
+
+        limit = min(start + max_chars, end)
+
+        if limit == end:
+            split_at = end
         else:
-            split_at += 1
+            split_at = source.rfind("\n", start, limit)
 
-        yield start, split_at
+            if split_at <= start or split_at - start < max_chars // 2:
+                split_at = limit
+            else:
+                split_at += 1
+
+        content = source[start:split_at]
+
+        result.append(
+            Unit(
+                start,
+                split_at,
+                content,
+                unit.context,
+                unit.unit_type
+            )
+        )
+
         start = split_at
 
-    if start < end:
-        yield start, end
+    return result
 
 
 def get_python_units(source: str) -> List[Unit]:
@@ -234,84 +256,115 @@ def get_python_units(source: str) -> List[Unit]:
 
 
 def get_markdown_units(source: str) -> List[Unit]:
-    """Extract block and container units from Markdown source."""
+    """Extract structure-aware units from Markdown source."""
+
     md = MarkdownIt().enable("table")
     tokens = md.parse(source)
 
     line_offsets = build_line_offsets(source)
+
     heading_stack: List[Tuple[int, str]] = []
     units: List[Unit] = []
-    i = 0
 
-    # extract as complete blocks
     containers = {
         "bullet_list_open": "list",
         "ordered_list_open": "list",
         "blockquote_open": "blockquote",
-        "table_open": "table"
+        "table_open": "table",
     }
 
-    # individual blocks
     blocks = {
         "paragraph_open": "paragraph",
         "fence": "code",
         "code_block": "code",
-        "html_block": "html"
+        "html_block": "html",
     }
 
-    def add_unit(token: Token, context: str, unit_type: str) -> None:
-        """Append a mapped Markdown token as a source unit."""
+    def current_context() -> str:
+        return " > ".join(
+            heading for _, heading in heading_stack
+        )
+
+    def add_unit(
+        token: Token,
+        context: str,
+        unit_type: str
+    ) -> None:
+
         if token.map is None:
             return
 
         start_line, end_line = token.map
+
         start = line_offsets[start_line]
         end = line_offsets[end_line]
 
         if start >= end:
             return
 
-        units.append(Unit(start, end, source[start:end], context, unit_type))
+        units.append(
+            Unit(
+                start,
+                end,
+                source[start:end],
+                context,
+                unit_type
+            )
+        )
 
     i = 0
 
     while i < len(tokens):
+
         token = tokens[i]
 
-        # update heading hierarchy
+        # Headings: actual source units.
         if token.type == "heading_open":
-            level = int(token.tag[1])
 
-            while heading_stack and heading_stack[-1][0] >= level:
+            level = int(token.tag[1])
+            heading = tokens[i + 1].content.strip()
+
+            while (
+                heading_stack
+                and heading_stack[-1][0] >= level
+            ):
                 heading_stack.pop()
 
-            heading = tokens[i + 1].content
-
             heading_stack.append((level, heading))
+
+            add_unit(
+                token,
+                current_context(),
+                "heading"
+            )
 
             i += 1
             continue
 
-        context = " > ".join([head for _, head in heading_stack])
+        context = current_context()
 
-        # extract containers
+        # Lists, tables and blockquotes: complete structures.
         if token.type in containers:
+
             unit_type = containers[token.type]
 
             add_unit(token, context, unit_type)
 
-            # skip nested tokens until closing token
-            depth = 1
             opening_type = token.type
-            closing_type = opening_type.replace("_open", "_close")
+            closing_type = opening_type.replace(
+                "_open", "_close"
+            )
 
+            depth = 1
             i += 1
 
             while i < len(tokens) and depth > 0:
+
                 current = tokens[i]
 
                 if current.type == opening_type:
                     depth += 1
+
                 elif current.type == closing_type:
                     depth -= 1
 
@@ -319,13 +372,24 @@ def get_markdown_units(source: str) -> List[Unit]:
 
             continue
 
-        # individual blocks
+        # Extract individual blocks.
         if token.type in blocks:
-            add_unit(token, context, blocks[token.type])
+
+            add_unit(
+                token,
+                context,
+                blocks[token.type]
+            )
 
         i += 1
 
-    return sorted(units, key=lambda unit: unit.start_index)
+    return sorted(
+        units,
+        key=lambda unit: (
+            unit.start_index,
+            unit.end_index
+        )
+    )
 
 
 def assemble_chunks(
@@ -334,93 +398,128 @@ def assemble_chunks(
     units: List[Unit],
     chunk_id: int,
     max_chars: int = 2000,
-    overlap_units: int = 1
+    overlap_units: int = 1,
+    target_chars: int = 1200
 ) -> List[Chunk]:
-    """Combine source units into bounded chunks with context."""
+    """Assemble structure-aware chunks."""
+
     chunks: List[Chunk] = []
-    current_units: List[Unit] = []
 
-    def save_chunk() -> None:
-        """Save accumulated units as one chunk and advance the ID."""
-        nonlocal chunk_id
-        if not current_units:
-            return
-
-        start = current_units[0].start_index
-        end = current_units[-1].end_index
-        content = source[start:end]
-        if len(content) > max_chars:
-            raise ValueError(
-                f"Chunk {chunk_id} exceeds maximum size: "
-                f"{len(content)} > {max_chars}"
-            )
-        contexts = list(Dict.fromkeys(
-            unit.context for unit in current_units if unit.context
-        ))
-        context = " | ".join(contexts)
-        chunks.append(Chunk(
-            chunk_id, doc_id, content, start, end, context, max_chars
-        ))
-        chunk_id += 1
+    # Split oversized units before assembly.
+    normalized_units: List[Unit] = []
 
     for unit in units:
+        normalized_units.extend(
+            split_oversized_unit(
+                source,
+                unit,
+                max_chars
+            )
+        )
 
-        # oversized units: split
-        if len(unit.content) > max_chars:
+    normalized_units.sort(
+        key=lambda u: (u.start_index, u.end_index)
+    )
 
-            # save previously accumulated units
-            save_chunk()
-            current_units = []
+    current: List[Unit] = []
 
-            # split unit
-            for start, end in split_oversized_unit(
-                source, unit.start_index, unit.end_index, max_chars
-            ):
-                split_unit = Unit(
-                    start,
-                    end,
-                    source[start:end],
-                    unit.context,
-                    unit.unit_type
-                )
-                current_units.append(split_unit)
-                save_chunk()
-                current_units = []
+    def get_top_level(context: str) -> str:
+        parts = [
+            part.strip()
+            for part in context.split(">")
+            if part.strip()
+        ]
+        return parts[0] if parts else ""
+
+    def get_context(units_to_use: List[Unit]) -> str:
+        contexts = dict.fromkeys(
+            u.context
+            for u in units_to_use
+            if u.context
+        )
+        return " | ".join(contexts)
+
+    def save_chunk(units_to_save: List[Unit]) -> None:
+        nonlocal chunk_id
+
+        if not units_to_save:
+            return
+
+        start = units_to_save[0].start_index
+        end = units_to_save[-1].end_index
+
+        content = source[start:end]
+
+        if len(content) > max_chars:
+            raise ValueError(
+                f"Chunk exceeds maximum size: {len(content)}"
+            )
+
+        context = get_context(units_to_save)
+
+        chunks.append(
+            Chunk(
+                chunk_id=chunk_id,
+                doc_id=doc_id,
+                content=content,
+                start_index=start,
+                end_index=end,
+                context=context,
+                max_chars=max_chars
+            )
+        )
+
+        chunk_id += 1
+
+    for unit in normalized_units:
+
+        if not current:
+            current.append(unit)
             continue
 
-        if not current_units:
-            current_units.append(unit)
+        first = current[0]
+        previous = current[-1]
+
+        candidate_size = (
+            unit.end_index - first.start_index
+        )
+
+        gap = unit.start_index - previous.end_index
+
+        same_section = (
+            get_top_level(previous.context)
+            == get_top_level(unit.context)
+        )
+
+        can_merge = (
+            same_section
+            and candidate_size <= max_chars
+            and 0 <= gap <= 200
+        )
+
+        if can_merge and candidate_size <= target_chars:
+            current.append(unit)
             continue
 
-        candidate_start = current_units[0].start_index
-        candidate_end = unit.end_index
-        candidate_size = candidate_end - candidate_start
-        same_context = current_units[-1].context == unit.context
+        previous_units = current.copy()
 
-        if candidate_size <= max_chars and same_context:
-            current_units.append(unit)
-        else:
-            previous_units = current_units.copy()
-            save_chunk()
+        save_chunk(previous_units)
 
-            overlap: List[Unit] = []
-            for previous in reversed(previous_units):
-                if len(overlap) >= overlap_units:
-                    break
+        # Carry last meaningful unit into next chunk.
+        overlap = []
 
-                candidate_overlap = [previous] + overlap
+        if same_section and overlap_units > 0:
+            previous_unit = previous_units[-1]
 
-                overlap_start = candidate_overlap[0].start_index
-                overlap_size = unit.end_index - overlap_start
+            overlap_size = (
+                unit.end_index - previous_unit.start_index
+            )
 
-                if overlap_size > max_chars:
-                    break
+            if overlap_size <= max_chars:
+                overlap = [previous_unit]
 
-                overlap = candidate_overlap
+        current = overlap + [unit]
 
-            # start new chunk with overlap
-            current_units = overlap + [unit]
-
-    save_chunk()
+    save_chunk(current)
 
     return chunks

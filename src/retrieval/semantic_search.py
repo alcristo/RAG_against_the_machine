@@ -17,9 +17,9 @@ class SemanticSearch:
             self.contents = [
                 f"Document: {c.document.removeprefix('data/raw/vllm-0.10.1/')}"
                 + "\n\n"
-                + c.context
+                + f"Context: {c.context}"
                 + "\n\n"
-                + c.content
+                + f"Content: {c.content}"
                 for c in chunks
             ]
         from sentence_transformers import SentenceTransformer
@@ -66,7 +66,7 @@ class SemanticSearch:
         if self.embeddings is None:
             raise ValueError("Embeddings have not been generated.")
 
-        query_embedding = self.model.encode(query.lower().replace('_', ' '))
+        query_embedding = self.encode_queries([query])[0]
 
         # calculate cosines with dot product
         scores = np.dot(self.embeddings, query_embedding)

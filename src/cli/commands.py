@@ -379,21 +379,33 @@ def index(max_chunk_size: int = 2000) -> None:
 def _rrf(
     lex_rank: List[int],
     sem_rank: List[int],
-    w: float = 0.1,
-    k: float = 60
+    semantic_weight: float = 0.1,
+    rrf_constant: int = 60
 ) -> List[Tuple[float, int]]:
-    """Fuse lexical and semantic rankings using reciprocal rank fusion."""
+    """Fuse lexical and semantic rankings using weighted RRF."""
 
-    if w < 0 or w > 1:
-        raise ValueError(f"invalid weight: {w}; must be in [0,1]")
+    if not 0 <= semantic_weight <= 1:
+        raise ValueError("semantic_weight must be between 0 and 1")
+
     scores: Dict[int, float] = {}
-    for rank, chunk_id in enumerate(sem_rank):
-        scores[chunk_id] = scores.get(chunk_id, 0) + w / (k + rank + 1)
-    for rank, chunk_id in enumerate(lex_rank):
-        scores[chunk_id] = scores.get(chunk_id, 0) + (1 - w) / (k + rank + 1)
+
+    for rank, chunk_id in enumerate(sem_rank, start=1):
+        scores[chunk_id] = (
+            scores.get(chunk_id, 0)
+            + semantic_weight / (rrf_constant + rank)
+        )
+
+    lexical_weight = 1 - semantic_weight
+
+    for rank, chunk_id in enumerate(lex_rank, start=1):
+        scores[chunk_id] = (
+            scores.get(chunk_id, 0)
+            + lexical_weight / (rrf_constant + rank)
+        )
+
     return sorted(
         [(score, chunk_id) for chunk_id, score in scores.items()],
-        reverse=True
+        key=lambda x: (-x[0], x[1])
     )
 
 
