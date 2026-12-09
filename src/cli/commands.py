@@ -10,7 +10,7 @@ from ..chunking import (
 )
 from ..indexing import Indexer
 from ..retrieval import BM25, SemanticSearch
-from ..cache import QueryCache
+from ..cache import QueryCache, AnswerCache
 from ..answer import load_model, generate_rag_answer
 from ..models import (
     MinimalSource,
@@ -591,12 +591,28 @@ def answer(
     """Retrieve sources and generate a grounded answer for one query."""
 
     sources = search(query, k)
+
+    cache = AnswerCache()
+    question = UnansweredQuestion(question=query)
+    if cache.get(query, sources.retrieved_sources) is not None:
+        answer = MinimalAnswer(
+            question_id=question.question_id,
+            question=query,
+            retrieved_sources=sources.retrieved_sources,
+            answer=str(cache.get(query, sources.retrieved_sources))
+        )
+        return answer
+
     if not model or not tokenizer:
         print("Loading model...")
         model, tokenizer = load_model()
         print("Loaded model.")
     print("Generating answer...")
     answer = generate_rag_answer(sources, model, tokenizer)
+
+    cache.set(query, sources.retrieved_sources, answer.answer)
+    cache.save()
+
     return answer
 
 
@@ -631,14 +647,25 @@ def answer_dataset(
         model, tokenizer = load_model()
         print("Loaded model.")
     answered_results: List[MinimalAnswer] = []
+    cache = AnswerCache()
     for r in tqdm(
         results.search_results,
         desc="Answering questions",
         unit="q"
     ):
+        if cache.get(r.question, r.retrieved_sources) is not None:
+            answer = MinimalAnswer(
+                question_id=r.question_id,
+                question=r.question,
+                retrieved_sources=r.retrieved_sources,
+                answer=str(cache.get(r.question, r.retrieved_sources))
+            )
+            answered_results.append(answer)
+            continue
         try:
             answer = generate_rag_answer(r, model, tokenizer)
             answered_results.append(answer)
+            cache.set(r.question, r.retrieved_sources, answer.answer)
         except BaseException as e:
             print(r.question)
             print(e)
@@ -646,6 +673,7 @@ def answer_dataset(
     final_results = StudentSearchResultsAndAnswer(
         search_results=answered_results, k=k
     )
+    cache.save()
     try:
         os.makedirs("/".join(save_directory.split('/')[:-1]), exist_ok=True)
         with open(save_directory, 'w') as f:

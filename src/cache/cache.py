@@ -1,5 +1,7 @@
 """Persistent cache for query retrieval results and answers."""
 
+from ..models import MinimalSource
+
 import json
 import hashlib
 import os
@@ -148,7 +150,7 @@ class AnswerCache:
         self.load()
 
     def load(self) -> None:
-        """Load cached answers when they match the current corpus fingerprint."""
+        """Load cached answers when they match current corpus fingerprint."""
 
         if not os.path.exists(self.path):
             return
@@ -186,28 +188,30 @@ class AnswerCache:
 
         os.replace(temporary_path, self.path)
 
-    def generate_key(self, query: str, ids: List[int]) -> str:
+    def generate_key(self, query: str, sources: List[MinimalSource]) -> str:
         """Generate a stable key for the query and generation configuration."""
-    
+
         payload = {
             "query": " ".join(query.lower().split()),
-            "chunk_ids": ids
+            "sources": [s.model_dump_json() for s in sources]
         }
-    
+
         serialized = json.dumps(payload, sort_keys=True)
-    
+
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
-    def get(self, query: str, ids: List[int]) -> Optional[str]:
-    
-        key = self.generate_key(query, ids)
-    
+    def get(self, query: str, sources: List[MinimalSource]) -> Optional[str]:
+
+        key = self.generate_key(query, sources)
+
         return self.cache.get(key)
 
-    def set(self, query: str, ids: List[int], answer: str) -> None:
+    def set(
+        self, query: str, sources: List[MinimalSource], answer: str
+    ) -> None:
         """Store a generated answer."""
 
-        key = self.generate_key(query, ids)
+        key = self.generate_key(query, sources)
 
         self.cache[key] = answer
 
