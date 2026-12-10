@@ -9,6 +9,7 @@ from .commands import (
     evaluate
 )
 from ..models import MinimalSearchResults, MinimalAnswer
+import uvicorn
 
 
 class CLI:
@@ -56,3 +57,13 @@ class CLI:
         """Evaluate retrieved sources against a ground-truth dataset."""
 
         evaluate(dataset_path, student_search_results_path)
+
+    def serve(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8000,
+        reload: bool = False
+    ) -> None:
+        """Start the RAG API server"""
+
+        uvicorn.run("src.api:app", host=host, port=port, reload=reload)

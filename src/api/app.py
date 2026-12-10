@@ -1,13 +1,14 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Query
 from contextlib import asynccontextmanager
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from src.cli.commands import search, answer
 from src.answer import load_model
 from src.models import MinimalSearchResults, MinimalAnswer
+from typing import Dict, Any, AsyncGenerator
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
     print("Loading model...")
     model, tokenizer = load_model()
     app.state.model = model
@@ -29,32 +30,37 @@ app = FastAPI(
 
 
 class SearchRequest(BaseModel):
-    query: str = Field(min_length=1)
-    k: int = Field(default=5, ge=1, le=50)
+    query: str = Query(min_length=1)
+    k: int = Query(default=5, ge=1, le=50)
 
 
 class AnswerRequest(BaseModel):
-    query: str = Field(min_length=1)
-    k: int = Field(default=5, ge=1, le=50)
+    query: str = Query(min_length=1)
+    k: int = Query(default=5, ge=1, le=50)
 
 
 @app.get("/")
-def root():
+def root() -> Dict[str, Any]:
     return {"message": "RAG API is running"}
 
 
 @app.post("/search", response_model=MinimalSearchResults)
-def search_endpoint(request: SearchRequest) -> MinimalSearchResults:
-    return search(request.query, request.k)
+def search_endpoint(
+    query: str = Query(min_length=1),
+    k: int = Query(default=5, ge=1, le=50)
+) -> MinimalSearchResults:
+    return search(query, k)
 
 
 @app.post("/ask", response_model=MinimalAnswer)
 def ask_endpoint(
-    request: AnswerRequest, app_request: Request
+    request: Request,
+    query: str = Query(min_length=1),
+    k: int = Query(default=5, ge=1, le=50)
 ) -> MinimalAnswer:
     return answer(
-        request.query,
-        request.k,
-        app_request.app.state.model,
-        app_request.app.state.tokenizer
+        query,
+        k,
+        request.app.state.model,
+        request.app.state.tokenizer
     )
