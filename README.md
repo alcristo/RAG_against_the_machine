@@ -2,7 +2,7 @@
 
 # RAG against the machine
 
-Retrival-Augmented Generation in vLLM
+Retrieval-Augmented Generation in vLLM
 
 ## Description
 
@@ -113,7 +113,7 @@ $$
 - $N$: Total number of documents in the collection.
 - $n(q)$: number of documents containing the term $q$.
 
-A fairly good retrieval algorithm is the $\text{TF-IDF} = TF · IDF$. This method favors terms that appear in few documents, but that are repeated within a document. So, tf-idt tends to filter out common terms.
+A fairly good retrieval algorithm is the $\text{TF-IDF} = TF · IDF$. This method favors terms that appear in few documents, but that are repeated within a document. So, tf-idf tends to filter out common terms.
 
 The Okapi BM25 algorithm is one of the most used search engine algorithms. The BM25 score of a document $D$ matching a query $Q$ is:
 
@@ -130,9 +130,9 @@ Unlike tf-idf, BM25 gives a fair weight to all documents via document length nor
 
 #### Semantic embeddings
 
-The semantic embeddings of a text are, essentailly, a multi-dimensional vector, with each dimension representing a context. In geometry, the cosine component of the dot product acknowledges whether two vectors point in the same or in the opposite direction ($\cos \theta = \pm 1; \theta = 0;180º$), or are pointing in orthogonal directions ($\cos \theta = 0; \theta = 90º$). So, the dot product of the semantic embeddings of two strings would acknowledge whether both strings are related or not.
+The semantic embeddings of a text are, essentially, a multi-dimensional vector, with each dimension representing a context. In geometry, the cosine component of the dot product acknowledges whether two vectors point in the same or in the opposite direction ($\cos \theta = \pm 1; \theta = 0;180º$), or are pointing in orthogonal directions ($\cos \theta = 0; \theta = 90º$). So, the dot product of the semantic embeddings of two strings would acknowledge whether both strings are related or not.
 
-This way, the absolute value of the dot product of the chunk embeddings and the query embeddings, normalized by the product of the modules of both embeddings, tells us if the chunk contains the information the question is asking or not:
+This way, the dot product, as cosine similarity, of the chunk embeddings and the query embeddings, normalized by the product of the modules of both embeddings, tells us if the chunk contains the information the question is asking or not:
 
 $$
 \vec u · \vec v = | \vec u | | \vec v | \cos \theta \rightarrow \cos \theta = \frac {\vec u · \vec v}{| \vec u | | \vec v |}
@@ -176,7 +176,7 @@ Indexing the database, along with the generation of the semantic embeddings, tak
 
 ### Design decisions
 
-Indexing depends on RegEx, so the recall scores depended on how were the words splitted. Originally, snake_case splitting was implemented. However, other methods were explored:
+Indexing depends on RegEx, so the recall scores depended on how were the words split. Originally, snake_case splitting was implemented. However, other methods were explored:
 
 | Configuration | Recall@5 (Markdown) |
 | - | - |
@@ -215,7 +215,7 @@ The best recalls were given for a 10% of semantic weight.
 
 ### Challenges faced
 
-Choosing a LLM for generating the semantic embeddings that had a good balance between generation time and the recall score was one of the challenges faced in this project. The suggested model, `all-MiniLM-L6-v2`, had good recall@k scores, although the generation time exceeded the 5 minutes. In the end, the model `static-retrieval-mrl-v1` was used because its good recall@5 for Markdown and, because it was a static model, it was fast enough to comply with the 5 minutes ingestion time.
+Choosing a LLM for generating the semantic embeddings that had a good balance between generation time and the recall score was one of the challenges faced in this project. The suggested model, `all-MiniLM-L6-v2`, had good recall@k scores, although the generation time exceeded the 5 minutes. In the end, the model `static-retrieval-mrl-v1` was used because of its good recall@5 for Markdown and, because it was a static model, it was fast enough to comply with the 5 minutes ingestion time.
 
 Testing answers for the whole dataset took much time (about an hour) in the usual computers, so I decided to create a script that picks a number of random questions (5 or 10), so then I could call `search_dataset` to retrieve the sources and answer them with `answer_dataset`.
 
@@ -253,13 +253,13 @@ To search sources for a dataset of questions, run:
 uv run python3 -m src search_dataset --dataset_path [path] -k [int] --save_directory [path]
 ```
 
-To make a LLM answer a question, run:
+To make an LLM answer a question, run:
 
 ```bash
 uv run python3 -m src answer --query [question] -k [int]
 ```
 
-To make a LLM answer a set of questions using the sources obtained in `search_dataset`, run:
+To make an LLM answer a set of questions using the sources obtained in `search_dataset`, run:
 
 ```bash
 uv run python3 -m src answer_dataset --student_search_results_path [path] --save_directory [path]
@@ -381,7 +381,8 @@ k           5
 - [markdown-it-py &#8212; markdown-it-py](https://markdown-it-py.readthedocs.io/en/latest/)
 - [Qwen/Qwen3-0.6B · Hugging Face](https://huggingface.co/Qwen/Qwen3-0.6B)
 - [sentence-transformers/static-retrieval-mrl-en-v1 · Hugging Face](https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1)
+- [GitHub - vllm-project/vllm at v0.10.1 · GitHub](https://github.com/vllm-project/vllm/tree/v0.10.1), used as the corpus for this project.
 
 ### AI usage
 
-AI was used to generate several iterations of the chunking algorithm code, which was revised by the author, who added comments and additional context. AI was also used for debugging, refactoring and docstrings.
+AI was used to generate several iterations of the chunking algorithm code, which was revised by the author, who added comments and additional context. AI was also used for debugging, refactoring and docstrings. It was also used to check the compliance of the 
