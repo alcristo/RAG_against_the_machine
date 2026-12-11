@@ -211,13 +211,15 @@ Semantic weight was also optimized for better recall scores:
 | 0.5 | 70.7% | 69% |
 | 1 | 47.5% | 49% |
 
-The best recalls were given for a 10% of semantic weight.
+The best recalls were given for a 10% of semantic weight for the chosen corpus. This happens because the corpus consists mostly about code, so normally the word itself may be more important than the semantic context.
 
 ### Challenges faced
 
 Choosing a LLM for generating the semantic embeddings that had a good balance between generation time and the recall score was one of the challenges faced in this project. The suggested model, `all-MiniLM-L6-v2`, had good recall@k scores, although the generation time exceeded the 5 minutes. In the end, the model `static-retrieval-mrl-v1` was used because of its good recall@5 for Markdown and, because it was a static model, it was fast enough to comply with the 5 minutes ingestion time.
 
 Testing answers for the whole dataset took much time (about an hour) in the usual computers, so I decided to create a script that picks a number of random questions (5 or 10), so then I could call `search_dataset` to retrieve the sources and answer them with `answer_dataset`.
+
+Tuning the parameters in the pipeline was tedious because there was a handful of them with varying ranges. The most problematic was the semantic weight, which gave the best results being $0.1$. Due to the corpus nature, made primarily of source code, technical documentation and configuration files, lexical matching was crucial to get good recall@k values. If the corpus was made of scientific articles or educational material relevant information may be explained through different vocabularies, so semantic weight may be higher.
 
 ## Instructions
 
