@@ -53,7 +53,7 @@ class SemanticSearch:
 
     def encode_queries(self, queries: List[str]) -> Any:
         """Normalize and encode a list of questions."""
-        queries = [q.lower().replace("_", " ") for q in queries]
+        # queries = [q.lower().replace("_", " ") for q in queries]
 
         return self.model.encode(
             queries,
