@@ -15,5 +15,5 @@ if __name__ == "__main__":
         print(e, file=sys.stderr)
     except FireExit:
         pass
-    """except BaseException as e:
-        print(f"Caught {e.__class__}: {e.__str__()}")"""
+    except BaseException as e:
+        print(f"Caught {e.__class__}: {e.__str__()}")
