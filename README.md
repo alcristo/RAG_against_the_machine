@@ -2,7 +2,21 @@
 
 # RAG against the machine
 
-Retrieval-Augmented Generation with LLM and API integration
+Overview
+
+RAG against the machine is a Retrieval-Augmented Generation pipeline developed in Python as part of the 42 curriculum.
+
+The project implements a complete RAG workflow, including document chunking, hybrid retrieval, semantic embeddings, incremental indexing, caching and LLM-based answer generation.
+
+Key features
+Hybrid retrieval: BM25 lexical search combined with semantic retrieval using dense embeddings.
+Incremental indexing: Only modified, added or deleted documents are processed when updating the corpus.
+Query and answer caching: Avoids unnecessary retrieval and generation operations.
+LLM integration: Uses Qwen3-0.6B to generate answers grounded in retrieved sources.
+HTTP API: Exposes the retrieval and answer-generation functionalities through FastAPI.
+Technology stack
+
+Python · Qwen3-0.6B · Sentence Transformers · NumPy · NLTK · FastAPI · Pydantic · uv
 
 ## Description
 
@@ -115,7 +129,7 @@ $$
 
 A fairly good retrieval algorithm is the $\text{TF-IDF} = TF · IDF$. This method favors terms that appear in few documents, but that are repeated within a document. So, tf-idf tends to filter out common terms.
 
-The Okapi BM25 algorithm is one of the most used search engine algorithms. The BM25 score of a document $D$ matching a query $Q$ is:
+The Ok BM25 algorithm is one of the most used search engine algorithms. The BM25 score of a document $D$ matching a query $Q$ is:
 
 $$
 score(D, Q) = \sum_{q \epsilon Q} IDF(q) \frac{TF(q,D)(k_1 + 1)}{TF(q,D) + k_1 (1 - b + b \frac{|D|}{avgdl})}
@@ -132,7 +146,7 @@ Unlike tf-idf, BM25 gives a fair weight to all documents via document length nor
 
 The semantic embeddings of a text are, essentially, a multi-dimensional vector, with each dimension representing a context. In geometry, the cosine component of the dot product acknowledges whether two vectors point in the same or in the opposite direction ($\cos \theta = \pm 1; \theta = 0;180º$), or are pointing in orthogonal directions ($\cos \theta = 0; \theta = 90º$). So, the dot product of the semantic embeddings of two strings would acknowledge whether both strings are related or not.
 
-This way, the dot product, as cosine similarity, of the chunk embeddings and the query embeddings, normalized by the product of the modules of both embeddings, tells us if the chunk contains the information the question is asking or not:
+This way, the dot product, as cosine similarity, of the normalized chunk embeddings and the query embeddings tells us whether the chunk contains the information the question is asking or not:
 
 $$
 \vec u · \vec v = | \vec u | | \vec v | \cos \theta \rightarrow \cos \theta = \frac {\vec u · \vec v}{| \vec u | | \vec v |}
@@ -223,7 +237,13 @@ Tuning the parameters in the pipeline was tedious because there was a handful of
 
 ## Instructions
 
-This project runs with Python 3.10 and higher.
+This project runs with Python 3.10 and higher. `uv` is required for package management.
+
+### Hardware requirements
+
+This project runs with CPU-only; no GPU is required. All measures mentioned in were run with an Intel-i5 CPU and 8GiB of RAM.
+
+### Installation
 
 To install the dependencies, run:
 
@@ -234,7 +254,7 @@ make install
 LLMs usually occupy too much space to be in a home directory. If you have limited space in your home directory but have access to another directory with more space, run:
 
 ```bash
-export HF_HOME=<route to that directory>
+export HF_HOME=<route to such directory>
 ```
 
 To index the corpus, run:
@@ -287,7 +307,12 @@ Then, search in your browser:
 http://127.0.0.1:8000/docs
 ```
 
-You can search results and make the LLM answer questions with them in that interface.
+The API has two endpoints:
+
+| Method |  Endpoint |            Function             |
+|--------|-----------|---------------------------------|
+|  POST  | `/search` |   Retrieve relevant sources     |
+|  POST  |   `/ask`  | Generate an answer after search |
 
 ### Example usage
 
@@ -383,7 +408,8 @@ k           5
 - [markdown-it-py &#8212; markdown-it-py](https://markdown-it-py.readthedocs.io/en/latest/)
 - [Qwen/Qwen3-0.6B · Hugging Face](https://huggingface.co/Qwen/Qwen3-0.6B)
 - [sentence-transformers/static-retrieval-mrl-en-v1 · Hugging Face](https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1)
-- [GitHub - vllm-project/vllm at v0.10.1 · GitHub](https://github.com/vllm-project/vllm/tree/v0.10.1), used as the corpus for this project.
+- [GitHub - vllm-project/vllm at v0.10.1 · GitHub](https://github.com/vllm-project/vllm/tree/v0.10.1), used as the test corpus for this project.
+- 42 for the questions and ground truth datasets and checker used for recall@k score measuring.
 
 ### AI usage
 
