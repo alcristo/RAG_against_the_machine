@@ -2,7 +2,7 @@
 
 # RAG against the machine
 
-Retrieval-Augmented Generation in vLLM
+Retrieval-Augmented Generation with LLM and API integration
 
 ## Description
 
@@ -387,4 +387,4 @@ k           5
 
 ### AI usage
 
-AI was used to generate several iterations of the chunking algorithm code, which was revised by the author, who added comments and additional context. AI was also used for debugging, refactoring and docstrings. It was also used to check the compliance of the 
+AI was used to generate several iterations of the chunking algorithm code, which was revised by the author, who added comments and additional context. AI was also used for debugging, refactoring and docstrings. It was also used to check the compliance with the subject.
