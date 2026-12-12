@@ -300,9 +300,19 @@ def _update_index(
         return
 
     indexer = Indexer()
+    semantic_search = SemanticSearch()
+    try:
+        semantic_search.load()
+    except (OSError, json.JSONDecodeError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return
+
+    removed_embedding_ids: List[int] = []
+    new_chunks_to_embed: List[Chunk] = []
 
     for fn in tqdm(deletions, desc="De-indexing removed files", unit="f"):
         chunk_ids = old_metadata["files"][fn].get("chunks", [])
+        removed_embedding_ids.extend(chunk_ids)
         _remove_chunks(chunk_ids, old_chunks, old_lengths, old_index)
         old_metadata["files"].pop(fn, None)
 
@@ -322,9 +332,11 @@ def _update_index(
         for key, value in chunk_dict.items():
             old_chunks[str(key)] = value
         indexer.update_index(old_index, old_lengths, new_chunks)
+        new_chunks_to_embed.extend(new_chunks)
 
     for fn in tqdm(changes, desc="Re-indexing modified files", unit="f"):
         old_chunk_ids = old_metadata["files"][fn].get("chunks", [])
+        removed_embedding_ids.extend(old_chunk_ids)
         _remove_chunks(old_chunk_ids, old_chunks, old_lengths, old_index)
         next_id = _next_chunk_id(old_chunks)
         new_chunks = _chunk_file(fn, next_id, max_chunk_size)
@@ -341,14 +353,12 @@ def _update_index(
         for key, value in chunk_dict.items():
             old_chunks[str(key)] = value
         indexer.update_index(old_index, old_lengths, new_chunks)
+        new_chunks_to_embed.extend(new_chunks)
 
-    try:
-        chunks = _chunks_from_saved_data(old_chunks, max_chunk_size)
-    except OSError as e:
-        print(e, file=sys.stderr)
-        return
-    semantic_search = SemanticSearch(chunks)
-    semantic_search.generate_embeddings()
+    semantic_search.update_embeddings(
+        removed_embedding_ids,
+        new_chunks_to_embed
+    )
 
     _save_incremental_index(
         old_chunks, old_index, old_lengths,

@@ -98,3 +98,61 @@ class SemanticSearch:
             }
             for i in indices
         ]
+
+    def update_embeddings(
+        self,
+        removed_chunk_ids: List[int],
+        new_chunks: List[Any]
+    ) -> None:
+        """Replace embeddings only for changed chunks and keep the rest."""
+
+        if self.embeddings is None:
+            raise ValueError("Embeddings have not been loaded.")
+
+        removed = {int(chunk_id) for chunk_id in removed_chunk_ids}
+        if len(self.chunk_ids) != len(self.embeddings):
+            raise ValueError(
+                "Existing chunk and embedding counts do not match."
+            )
+        retained_rows = [
+            i for i, chunk_id in enumerate(self.chunk_ids)
+            if chunk_id not in removed
+        ]
+        retained_embeddings = self.embeddings[retained_rows]
+        retained_chunk_ids = [
+            chunk_id for chunk_id in self.chunk_ids
+            if chunk_id not in removed
+        ]
+
+        if new_chunks:
+            contents = [
+                (
+                    "Document: "
+                    + chunk.document.removeprefix(
+                        "data/raw/vllm-0.10.1/"
+                    )
+                    + "\n\n"
+                    + f"Context: {chunk.context}"
+                    + "\n\n"
+                    + f"Content: {chunk.content}"
+                )
+                for chunk in new_chunks
+            ]
+            new_embeddings = self.model.encode(
+                contents,
+                batch_size=256,
+                show_progress_bar=True,
+                convert_to_numpy=True,
+                normalize_embeddings=True
+            )
+            if retained_embeddings.size:
+                self.embeddings = np.vstack(
+                    (retained_embeddings, new_embeddings)
+                )
+            else:
+                self.embeddings = new_embeddings
+        else:
+            self.embeddings = retained_embeddings
+
+        new_chunk_ids = [chunk.id for chunk in new_chunks]
+        self.chunk_ids = retained_chunk_ids + new_chunk_ids
